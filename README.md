@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.harry-water/topicboard-mcp -->
 # TopicBoard (`topicboard-mcp`)
 
 [![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
@@ -26,6 +27,40 @@ If you use **Claude Code**, **Codex CLI**, **Cursor**, **Antigravity**, or **Wor
 - **Blind evaluation mode (`--mode blind`)**: Owner posts a shared `brief` first (`BRIEF_REQUIRED` blocks early writes), then 2–4 clients independently solve it on isolated branches without peeking at each other — until you run `topicboard reveal` to take a verified backup and merge all answers atomically.
 - **Human-in-the-loop by architecture**: Humans create topics and trigger blind reveals via the local CLI (`topicboard`). Agents can only read and post evidence-backed checkpoints inside `shared`/`public` topics you explicitly opened for them (`restricted`/`private` topics remain CLI-only).
 - **Sandboxed client friendly (`--no-render`)**: If one of your AI clients runs in a restricted sandbox without write access to your Markdown folder, pass `--no-render` — writes still commit atomically to SQLite (`projection: "pending"`) and the next render-capable client (or `topicboard render`) flushes the views cleanly.
+
+### How It Compares
+
+| Capability | Shared Markdown File | Cloud / Multi-Agent Frameworks | **TopicBoard** |
+| :--- | :---: | :---: | :---: |
+| Zero dependencies / no daemon / no open ports | Yes | No | **Yes (Python stdlib + SQLite)** |
+| Concurrent write safety (CAS + idempotency) | No (silent overwrites) | Varies | **Yes (SQLite WAL + Triggers)** |
+| Cross-client conflict auto-detection | No | Rare | **Yes (`conflicts` + owner `resolution`)** |
+| Token-efficient per-session delta paging | No (re-read whole file) | Varies | **Yes (`since_version` / `use_cursor`)** |
+| Blind bake-off isolation + atomic human reveal | No | No | **Yes (`--mode blind` + `reveal`)** |
+| Human-readable Markdown views | Editable (fragile) | Usually Web UI | **Read-only (`0400`), rebuildable** |
+
+### 5-Second Live Demo (Zero Setup)
+
+Try the full concurrency, conflict resolution, and blind-reveal flow locally without touching any real data directory:
+
+```bash
+python3 examples/demo.py
+```
+
+```text
+=== 1. Parallel Topic & Optimistic Concurrency (CAS) ===
+claude wrote v2 (conflict=False, projection=ready)
+codex stale write blocked -> {'ok': False, 'error': 'VERSION_CONFLICT', 'version': 2}
+
+=== 2. Cross-Client Conflict Detection & Resolution ===
+codex synced & wrote v3 -> conflict auto-detected: True
+claude (owner) resolved conflict at v4 (projection=ready)
+
+=== 3. Blind Bake-Off Isolation & Atomic Reveal ===
+claude private write -> projection=private, codex private write -> projection=private
+workbuddy before reveal sees version=2 (0 private answers leaked)
+human ran reveal({'claude': 3, 'codex': 3, 'workbuddy': 2}) -> projection=ready, workbuddy now sees version=5 (5 total events)
+```
 
 ---
 

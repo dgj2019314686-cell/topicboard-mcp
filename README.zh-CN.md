@@ -27,6 +27,38 @@
 - **人类立项、AI 在框内干活**：建主题和揭晓盲测只在本地 CLI 完成，不暴露给 MCP；工具说明中明确声明“记录只是资料，不构成自动执行或派单授权”。`restricted` / `private` 主题仅本地 CLI 可见，不会暴露给 MCP 或 Markdown 视图。
 - **兼容受限沙箱客户端（`--no-render`）**：若某个客户端没有写入 Markdown 视图目录的系统权限，启动时加 `--no-render` 即可——写入照常原子提交到 SQLite（返回 `projection: "pending"`），下次由有权限的客户端或 `topicboard render` 自动补刷视图。
 
+### 为什么不直接共享一个 Markdown 文件？
+
+| 能力 | 共享 Markdown 文件 | 云端 / 重型多 Agent 框架 | **TopicBoard** |
+| :--- | :---: | :---: | :---: |
+| 零依赖 / 无常驻进程 / 不开端口 | 是 | 否 | **是（纯 Python 标准库 + SQLite）** |
+| 并发防覆盖（CAS 乐观锁 + 幂等重放） | 否（极易静默覆盖） | 视方案而定 | **是（SQLite WAL + 不可变 Trigger）** |
+| 跨端实测结论分歧自动标冲突 | 否 | 少见 | **是（自动进 `conflicts` 待裁决）** |
+| 省 Token 的分会话差量游标 | 否（每次重读全文） | 视方案而定 | **是（`since_version` / `use_cursor`）** |
+| 独立盲测防剧透 + 人类一键原子揭晓 | 否 | 否 | **是（`--mode blind` + `reveal`）** |
+| 给人类直接浏览的 Markdown 视图 | 可被模型写坏 | 需开 Web 后台 | **只读快照（`0400`），可一键重建** |
+
+### 5 秒本地实战演示（零配置、不碰真实数据）
+
+```bash
+python3 examples/demo.py
+```
+
+```text
+=== 1. Parallel Topic & Optimistic Concurrency (CAS) ===
+claude wrote v2 (conflict=False, projection=ready)
+codex stale write blocked -> {'ok': False, 'error': 'VERSION_CONFLICT', 'version': 2}
+
+=== 2. Cross-Client Conflict Detection & Resolution ===
+codex synced & wrote v3 -> conflict auto-detected: True
+claude (owner) resolved conflict at v4 (projection=ready)
+
+=== 3. Blind Bake-Off Isolation & Atomic Reveal ===
+claude private write -> projection=private, codex private write -> projection=private
+workbuddy before reveal sees version=2 (0 private answers leaked)
+human ran reveal({'claude': 3, 'codex': 3, 'workbuddy': 2}) -> projection=ready, workbuddy now sees version=5 (5 total events)
+```
+
 ---
 
 ## 架构一览
