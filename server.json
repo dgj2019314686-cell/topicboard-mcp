@@ -3,7 +3,7 @@
   "name": "io.github.harry-water/topicboard-mcp",
   "title": "TopicBoard",
   "description": "Zero-dependency local SQLite-backed shared topic board (MCP + CLI) for multi-agent collaboration across Claude Code, Codex, Cursor, Antigravity, and WorkBuddy.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "websiteUrl": "https://github.com/harry-water/topicboard-mcp",
   "repository": {
     "url": "https://github.com/harry-water/topicboard-mcp",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "topicboard-mcp",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "transport": {
         "type": "stdio"
       }

@@ -1,6 +1,7 @@
 # TopicBoard (`topicboard-mcp`)
 
 [![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/topicboard-mcp.svg)](https://pypi.org/project/topicboard-mcp/)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -97,10 +98,12 @@ human ran reveal({'claude': 3, 'codex': 3, 'workbuddy': 2}) -> projection=ready,
 ### 1. 安装
 
 ```bash
-# 方式 A（推荐）：用 uv 或 pipx 独立安装，避免系统 Python / Homebrew PEP 668 冲突
-uv tool install git+https://github.com/harry-water/topicboard-mcp.git
+# 方式 A（推荐）：从 PyPI 一行安装，避免系统 Python / Homebrew PEP 668 冲突
+uv tool install topicboard-mcp
 # 或使用 pipx：
-pipx install git+https://github.com/harry-water/topicboard-mcp.git
+pipx install topicboard-mcp
+# 或直接用 uvx 免安装启动 MCP：
+uvx topicboard-mcp --client claude
 
 # 方式 B（零安装直跑）：哪怕 Mac 只有系统自带 Python 3.9、没装 brew/pip/uv 也能直接用
 git clone https://github.com/harry-water/topicboard-mcp.git ~/topicboard-mcp

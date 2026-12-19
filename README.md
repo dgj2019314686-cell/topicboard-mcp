@@ -2,6 +2,7 @@
 # TopicBoard (`topicboard-mcp`)
 
 [![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/topicboard-mcp.svg)](https://pypi.org/project/topicboard-mcp/)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -101,12 +102,14 @@ human ran reveal({'claude': 3, 'codex': 3, 'workbuddy': 2}) -> projection=ready,
 ### 1. Install
 
 ```bash
-# Option A (Recommended): install cleanly into an isolated tool environment
-uv tool install git+https://github.com/harry-water/topicboard-mcp.git
+# Option A (Recommended): install cleanly from PyPI into an isolated tool environment
+uv tool install topicboard-mcp
 # or with pipx:
-pipx install git+https://github.com/harry-water/topicboard-mcp.git
+pipx install topicboard-mcp
+# or run MCP directly with uvx (zero manual install):
+uvx topicboard-mcp --client claude
 
-# Option B: zero-install direct run (works even on stock macOS Python 3.9 without pip/uv/brew)
+# Option B: zero-install direct run from git (works even on stock macOS Python 3.9 without pip/uv/brew)
 git clone https://github.com/harry-water/topicboard-mcp.git ~/topicboard-mcp
 PYTHONPATH=~/topicboard-mcp/src python3 -m topicboard --help
 ```
