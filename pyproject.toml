@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "topicboard-mcp"
+version = "0.1.0"
+description = "Zero-dependency local SQLite-backed shared topic board (MCP + CLI) for multi-agent collaboration across Claude Code, Codex, Cursor, and Antigravity."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [
+  {name = "harry-water"}
+]
+keywords = ["mcp", "model-context-protocol", "ai-agents", "sqlite", "multi-agent", "claude-code", "codex", "cursor"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/harry-water/topicboard-mcp"
+Repository = "https://github.com/harry-water/topicboard-mcp"
+Issues = "https://github.com/harry-water/topicboard-mcp/issues"
+
+[project.scripts]
+topicboard = "topicboard.cli:main"
+topicboard-mcp = "topicboard.server:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+topicboard = ["schema.sql"]

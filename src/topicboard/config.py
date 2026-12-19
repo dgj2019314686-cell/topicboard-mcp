@@ -1,0 +1,137 @@
+"""Runtime configuration resolution: CLI flags > environment variables > config.json > defaults."""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional, Sequence, Tuple
+
+from topicboard.policy import DEFAULT_CLIENTS, LANGUAGES, check, check_client_name
+
+CONFIG_FILENAME = "config.json"
+
+
+def default_data_dir() -> Path:
+    xdg = os.environ.get("XDG_DATA_HOME")
+    if xdg:
+        return Path(xdg).expanduser() / "topicboard"
+    return Path.home() / ".local" / "share" / "topicboard"
+
+
+def default_views_dir() -> Path:
+    return Path.home() / "TopicBoard"
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path
+    views_dir: Path
+    clients: Tuple[str, ...]
+    lang: str = "en"
+    tz: str = "local"
+
+
+def parse_clients(raw: Sequence[str] | str) -> Tuple[str, ...]:
+    if isinstance(raw, str):
+        items = [part.strip() for part in raw.split(",") if part.strip()]
+    else:
+        items = [str(part).strip() for part in raw if str(part).strip()]
+    check(len(items) > 0, "BAD_CONFIG", field="clients")
+    seen = []
+    for name in items:
+        check_client_name(name)
+        if name not in seen:
+            seen.append(name)
+    return tuple(seen)
+
+
+def _read_config_file(data_dir: Path) -> dict:
+    path = data_dir / CONFIG_FILENAME
+    if not path.exists():
+        return {}
+    check(not path.is_symlink() and path.is_file(), "UNSAFE_FILE")
+    st = path.stat()
+    check(st.st_uid == os.getuid() and not (st.st_mode & 0o077), "UNSAFE_FILE")
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid config JSON at {path}: {exc}") from exc
+    check(isinstance(obj, dict), "BAD_CONFIG")
+    return obj
+
+
+def write_config(settings: Settings) -> Path:
+    settings.data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = settings.data_dir / CONFIG_FILENAME
+    payload = {
+        "views_dir": str(settings.views_dir),
+        "clients": list(settings.clients),
+        "lang": settings.lang,
+        "tz": settings.tz,
+    }
+    tmp = settings.data_dir / f".{CONFIG_FILENAME}.tmp.{os.getpid()}"
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return path
+
+
+def load_settings(
+    *,
+    data_dir: Optional[str | Path] = None,
+    views_dir: Optional[str | Path] = None,
+    clients: Optional[Sequence[str] | str] = None,
+    lang: Optional[str] = None,
+    tz: Optional[str] = None,
+) -> Settings:
+    raw_data = data_dir or os.environ.get("TOPICBOARD_DATA_DIR") or default_data_dir()
+    resolved_data = Path(raw_data).expanduser().resolve()
+    file_cfg = _read_config_file(resolved_data) if resolved_data.exists() else {}
+
+    raw_views = (
+        views_dir
+        or os.environ.get("TOPICBOARD_VIEWS_DIR")
+        or file_cfg.get("views_dir")
+        or default_views_dir()
+    )
+    resolved_views = Path(raw_views).expanduser().resolve()
+
+    raw_clients = (
+        clients
+        or os.environ.get("TOPICBOARD_CLIENTS")
+        or file_cfg.get("clients")
+        or DEFAULT_CLIENTS
+    )
+    resolved_clients = parse_clients(raw_clients)
+
+    resolved_lang = (
+        lang
+        or os.environ.get("TOPICBOARD_LANG")
+        or file_cfg.get("lang")
+        or "en"
+    ).strip().lower()
+    check(resolved_lang in LANGUAGES, "BAD_CONFIG", field="lang")
+
+    resolved_tz = (
+        tz
+        or os.environ.get("TOPICBOARD_TZ")
+        or file_cfg.get("tz")
+        or "local"
+    ).strip().lower()
+    check(resolved_tz in ("local", "utc"), "BAD_CONFIG", field="tz")
+
+    return Settings(
+        data_dir=resolved_data,
+        views_dir=resolved_views,
+        clients=resolved_clients,
+        lang=resolved_lang,
+        tz=resolved_tz,
+    )
