@@ -1,8 +1,12 @@
 # TopicBoard (`topicboard-mcp`)
 
+[![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**零依赖、基于本机 SQLite 的多 Agent 共享主题工作台（MCP + CLI），让同一台电脑上的 Claude Code、Codex CLI、Cursor、Antigravity 等多个 AI 客户端高效协作、互不踩脚。**
+**零依赖、基于本机 SQLite 的多 Agent 共享主题工作台（MCP + CLI），让同一台电脑上的 Claude Code、Codex CLI、Cursor、Antigravity、WorkBuddy 等多个 AI 客户端高效协作、互不踩脚。**
 
 如果你在自己的 Mac 或 Linux 上同时开着多个 AI 编程/办公客户端，一定遇到过这些痛点：在几个窗口之间来回复制上下文很耗时；让多个 AI 共同编辑同一个 Markdown 文件又经常互相覆盖、上下文越滚越大，甚至出现 AI 擅自抢活或盲测提前剧透。
 
@@ -98,8 +102,8 @@ topicboard snippet --client antigravity --format json
 # Codex CLI（生成 ~/.codex/config.toml 片段）
 topicboard snippet --client codex --format toml
 
-# 若某客户端无权写入 ~/TopicBoard（如沙箱受限），追加 --no-render：
-topicboard snippet --client cursor --format json --no-render
+# 若某客户端受系统沙箱限制无权写入 ~/TopicBoard（如 WorkBuddy），追加 --no-render：
+topicboard snippet --client workbuddy --format json --no-render
 ```
 
 **配置示例（零安装 `git clone` 模式）**：
@@ -121,7 +125,7 @@ topicboard snippet --client cursor --format json --no-render
 
 TopicBoard 一半的顺手程度来自给各端配好协作守则（先读后写、拉差量、不越权抢活、正确处理冲突与 `projection: "pending"`）。
 
-仓库已附带开箱即用的脱敏模板（覆盖 **Codex / Claude Code / Cursor / Antigravity**），见 [`rules/`](rules/README.md)。
+仓库已附带开箱即用的脱敏模板（覆盖 **Codex / Claude Code / Cursor / Antigravity / WorkBuddy**），见 [`rules/`](rules/README.md)。
 
 ---
 

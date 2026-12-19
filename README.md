@@ -1,10 +1,14 @@
 # TopicBoard (`topicboard-mcp`)
 
+[![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 **A zero-dependency, local SQLite-backed shared topic board (MCP + CLI) for running multiple AI coding agents together on one machine.**
 
-If you use **Claude Code**, **Codex CLI**, **Cursor**, or **Antigravity** side-by-side on the same Mac or Linux machine, you know the friction: copy-pasting progress across chat windows burns time, while letting multiple agents edit a shared Markdown file leads to silent overwrites, bloated context, and runaway self-delegation.
+If you use **Claude Code**, **Codex CLI**, **Cursor**, **Antigravity**, or **WorkBuddy** side-by-side on the same Mac or Linux machine, you know the friction: copy-pasting progress across chat windows burns time, while letting multiple agents edit a shared Markdown file leads to silent overwrites, bloated context, and runaway self-delegation.
 
 **TopicBoard** gives all your local AI clients one structured, append-only SQLite state machine over standard **stdio MCP** — while automatically rendering clean, read-only Markdown views (`INDEX.md`, `STATE.md`, `LOG.md`, `REVIEW.md`) for you to read in Finder, VS Code, or Obsidian.
 
@@ -102,8 +106,8 @@ topicboard snippet --client cursor --format json
 # Codex CLI (prints ~/.codex/config.toml block)
 topicboard snippet --client codex --format toml
 
-# Sandboxed client without ~/TopicBoard write access
-topicboard snippet --client cursor --format json --no-render
+# Sandboxed client (e.g. WorkBuddy without ~/TopicBoard write access)
+topicboard snippet --client workbuddy --format json --no-render
 ```
 
 **Example outputs (installed vs zero-install):**
@@ -148,7 +152,7 @@ topicboard snippet --client cursor --format json --no-render
 
 Half the value of multi-agent coordination is teaching each agent to read deltas before writing, respect assignments, and treat board records as data rather than blind execution orders.
 
-Ready-to-paste rule templates for **Codex (`AGENTS.md`)**, **Claude Code (`CLAUDE.md`)**, **Cursor (`.cursor/rules`)**, and **Antigravity** are included in [`rules/`](rules/README.md).
+Ready-to-paste rule templates for **Codex (`AGENTS.md`)**, **Claude Code (`CLAUDE.md`)**, **Cursor (`.cursor/rules`)**, **Antigravity**, and **WorkBuddy** are included in [`rules/`](rules/README.md).
 
 ---
 

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.9", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run unit test suite
+        run: python -m unittest discover -s tests -v
+
+      - name: Verify wheel build and installed CLI/MCP entrypoints
+        run: |
+          python -m venv /tmp/ci-venv
+          /tmp/ci-venv/bin/pip install --upgrade pip
+          /tmp/ci-venv/bin/pip install .
+          /tmp/ci-venv/bin/topicboard --version
+          /tmp/ci-venv/bin/topicboard snippet --client workbuddy --no-render --format json
+          /tmp/ci-venv/bin/topicboard init --data-dir /tmp/ci-tb/data --views-dir /tmp/ci-tb/views --with-example
+          /tmp/ci-venv/bin/topicboard status --data-dir /tmp/ci-tb/data --views-dir /tmp/ci-tb/views

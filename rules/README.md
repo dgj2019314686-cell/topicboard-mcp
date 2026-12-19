@@ -10,3 +10,4 @@ Copy the snippet for each client you use:
 | Claude Code | [CLAUDE.md](CLAUDE.md) | `~/.claude/CLAUDE.md` or repo `CLAUDE.md` |
 | Cursor | [cursor-rule.mdc](cursor-rule.mdc) | `.cursor/rules/topicboard.mdc` |
 | Antigravity | [antigravity-rule.md](antigravity-rule.md) | User global rules (`GEMINI.md` / Global Rules) |
+| WorkBuddy | [workbuddy-rule.md](workbuddy-rule.md) | WorkBuddy system/workspace rules (pair with `--no-render` if sandboxed) |
