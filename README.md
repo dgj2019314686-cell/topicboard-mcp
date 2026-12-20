@@ -67,8 +67,8 @@ Paste each snippet into the corresponding MCP settings. Use `--format claude` fo
 `topicboard doctor` checks database integrity, lists default clients and reports missing or pending Markdown views. Add `--topic welcome-topic` to see the actual members. These checks run locally and do not start apps.
 
 - Opt in to checking known settings files with `topicboard doctor --local --topic welcome-topic` for configured Codex, Antigravity and WorkBuddy clients.
-- Or specify files with `topicboard doctor --config "codex=$HOME/.codex/config.toml" --topic welcome-topic`. Repeat `--config CLIENT=FILE` for other clients. Explicit paths override defaults.
-- The checker compares the named `topicboard` entry from `snippet`, including the client name, executable and absolute data and view paths. JSON works on all supported versions. TOML inspection needs Python 3.11+. Custom wrappers and renamed entries need manual verification. Exit code 2 indicates a failed check. View warnings are reported separately.
+- Or specify files with `topicboard doctor --config "codex=$HOME/.codex/config.toml" --topic welcome-topic`. Supply one `--config CLIENT=FILE` per client. Explicit paths override defaults.
+- The checker compares the named `topicboard` entry from `snippet`, including the client name, executable and absolute data and view paths. JSON works on all supported versions. TOML inspection needs Python 3.11+. Custom wrappers and renamed entries need manual verification. Exit code 2 indicates a failed or unsupported check, including TOML on Python 3.9–3.10 (`status: unsupported`). Unsafe view permissions and symlinked view directories fail the check. Missing or pending views produce warnings.
 - `live_connection: not_tested` means you still need to verify the server in the app with `topic_list` and `topic_read`.
 
 ### Alternative using uvx only
@@ -115,7 +115,7 @@ topicboard export native-apps -o native-apps.md
 
 The prompt includes the topic ID, target, snapshot version and up to five assignment keys. JSON includes all assigned keys. The target must be a member of the open topic. No conversation or draft is copied. The recipient needs to read the current state and use its own last confirmed version for deltas. The snapshot version is only a reference. No assignment, authorization, automatic dispatch or cursor update occurs.
 
-`export` reads the current state and full shared history in one snapshot, even if the Markdown views are stale. Omit `-o` to print to stdout. Use a new file outside the managed directories. Review the contents before sharing. Both commands exclude private, restricted and unrevealed blind topics.
+`export` reads the current state and full shared history in one snapshot, even if the Markdown views are stale. Omit `-o` to print to stdout. Choose a new file outside the managed directories on a filesystem that supports hard links. The final name appears only after the file is written. Review the contents before sharing. Both commands exclude private, restricted and unrevealed blind topics.
 
 ## Another example with assignments
 

@@ -64,8 +64,8 @@ topicboard snippet --client workbuddy --format json --no-render
 `topicboard doctor` 检查数据库完整性，列出默认客户端，提示 Markdown 索引缺失或有待刷新记录。加 `--topic welcome-topic` 可查看实际成员。诊断不会启动客户端。
 
 - 用 `topicboard doctor --local --topic welcome-topic` 允许检查默认客户端名单里 Codex、Antigravity 和 WorkBuddy 的常用配置路径。
-- 也可以指定文件，例如 `topicboard doctor --config "codex=$HOME/.codex/config.toml" --topic welcome-topic`。多个文件可重复使用 `--config 客户端名=文件路径`。手动指定的路径优先。
-- 工具比对 `snippet` 生成的 `topicboard` 条目，包括客户端名、启动程序和数据及视图的绝对路径。JSON 适用所有支持版本，检查 TOML 需 Python 3.11 及以上。自定义启动脚本或改名的连接需要手动核对。检查失败时退出码为 2，视图警告单独列出。
+- 也可以指定文件，例如 `topicboard doctor --config "codex=$HOME/.codex/config.toml" --topic welcome-topic`。每个客户端可各指定一个 `--config 客户端名=文件路径`，手动指定的路径优先。
+- 工具比对 `snippet` 生成的 `topicboard` 条目，包括客户端名、启动程序和数据及视图的绝对路径。JSON 适用所有支持版本，检查 TOML 需 Python 3.11 及以上。自定义启动脚本或改名的连接需要手动核对。Python 3.9 和 3.10 检查 TOML 时会标明 `unsupported`。检查失败或不支持时退出码为 2。视图目录权限过宽或目录为符号链接会导致检查失败，缺失或待刷新只提示警告。
 - `live_connection: not_tested` 表示仍需在各客户端里用 `topic_list` 和 `topic_read` 验证实际连接。
 
 ### 只用 uvx 临时运行
@@ -112,7 +112,7 @@ topicboard export native-apps -o native-apps.md
 
 提示词包含主题编号、接手端、生成时的版本和最多五项分工标识。JSON 中会列出全部分工标识。目标客户端必须是该未结案主题的成员。工具不复制对话和原稿，不会派单、授予权限或改变读取进度。接手端需要先读最新状态。生成提示时的版本仅供参考，补读增量应从接手端自己上次确认的版本开始。
 
-`export` 将同一时刻的状态和完整共享流水合并为一个 Markdown 文件，即使视图尚未刷新也能读到已提交记录。省略 `-o` 则输出到终端。文件请建在数据和视图目录以外，已有文件不会覆盖。分享前请检查内容。两项功能都排除私有、受限和未揭晓的盲评主题。
+`export` 将同一时刻的状态和完整共享流水合并为一个 Markdown 文件，即使视图尚未刷新也能读到已提交记录。省略 `-o` 则输出到终端。请在数据和视图目录以外选择新文件，所在文件系统需支持硬链接。写完后才会生成目标文件，已有文件不会覆盖。分享前请检查内容。两项功能都排除私有、受限和未揭晓的盲评主题。
 
 ## 需要明确分工时，可以这样做
 

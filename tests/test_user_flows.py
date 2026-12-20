@@ -97,9 +97,9 @@ class UserFlows(unittest.TestCase):
 
     def test_only_members_and_shareable_topics(self):
         req = dict(topic_id="handoff", to="codex")
-        for client, to in [("outsider", "codex"), ("spark", "outsider")]:
+        for client, to, expected in [("outsider", "codex", "NOT_FOUND"), ("spark", "outsider", "NOT_A_MEMBER")]:
             e = self.rejected(client, "topic_handoff", dict(req, to=to))
-            self.assertEqual(e["error"], "NOT_FOUND")
+            self.assertEqual(e["error"], expected)
             self.assertNotIn("assignments", e)
         for mode, visibility, expected in [("blind", "shared", "BLIND_LOCKED"),
                                            ("relay", "private", "NOT_FOUND"),
@@ -165,6 +165,109 @@ class UserFlows(unittest.TestCase):
             self.assertTrue(rows["codex"]["ok"], rows)
         else:
             self.assertEqual(rows["codex"]["error"], "TOML_NEEDS_PYTHON_311")
+            self.assertEqual(rows["codex"]["status"], "unsupported")
+        code = 0 if sys.version_info >= (3, 11) else 2
+        self.env["CODEX_HOME"] = "~/.codex"
+        direct = json.loads(self.cli("doctor", "--config", "codex="+str(codex), code=code))
+        self.assertEqual(direct["config_checks"][0], rows["codex"])
+        self.assertEqual(json.loads(self.cli("doctor", "--local", code=2))["config_checks"], checks)
+
+    def test_parameter_errors_are_structured(self):
+        for key, invalid in (("since_version", [-1, 2147483648, "1", True]),
+                             ("limit", [0, 21, 1.5]), ("use_cursor", ["yes"])):
+            for value in invalid:
+                err = self.rejected("spark", "topic_read",
+                                    dict(topic_id="handoff", session_id="s", **{key: value}))
+                self.assertEqual((err["error"], err["field"]), ("BAD_VALUE", key))
+                self.assertIn("boolean" if key == "use_cursor" else "integer", err["hint"])
+        for field, value in (("base_version", 0), ("summary", ""), ("request_id", "BAD")):
+            err = self.rejected("spark", "topic_assign", dict(self.assignment, **{field: value}))
+            self.assertEqual((err["error"], err["field"]), ("BAD_VALUE", field))
+            self.assertNotIn("verified", err["hint"])
+
+    def test_blind_errors_and_membership_order(self):
+        self.create("blind", "blind")
+        req = dict(self.base, topic_id="blind", kind="brief", subject="brief",
+                   request_id="start", base_version=1, next_step="write")
+        self.db.call("spark", "topic_checkpoint", req)
+        for kind in ("decision", "resolution"):
+            change = dict(req, kind=kind, subject="item", base_version=2, request_id=kind)
+            for client, expected in (("spark", "BLIND_LOCKED"), ("codex", "OWNER_ONLY")):
+                err = self.rejected(client, "topic_checkpoint", change)
+                self.assertEqual(err["error"], expected)
+        for target in ("codex", "outsider"):
+            err = self.rejected("spark", "topic_handoff", dict(topic_id="blind", to=target))
+            self.assertEqual(err["error"], "BLIND_LOCKED")
+            self.assertIn("BLIND_LOCKED", self.cli("handoff", "blind", "--to", target, code=2))
+        err = self.rejected("spark", "topic_assign", dict(self.assignment, assignee="outsider"))
+        self.assertEqual(err["error"], "NOT_A_MEMBER")
+        self.assertIn("topic.members", err["hint"])
+        self.assertIn("NOT_A_MEMBER", self.cli("handoff", "handoff", "--to", "outsider", code=2))
+
+    def test_export_directory_identity_and_exclusive_creation(self):
+        for folder in ("board", "TopicBoard"):
+            managed = self.home / folder
+            alias = self.home / (folder + "-alias")
+            alias.symlink_to(managed, target_is_directory=True)
+            paths = [managed, alias]
+            alternate = self.home / folder.swapcase()
+            if alternate.exists() and alternate.samefile(managed):
+                paths.append(alternate)
+            for p in paths:
+                self.assertIn("UNSAFE_OUTPUT", self.cli("export", "handoff", "-o", str(p / "new.md"), code=2))
+                self.assertFalse((managed / "new.md").exists())
+        link = self.home / "export.md"
+        link.symlink_to(self.home / "missing.md")
+        self.assertIn("OUTPUT_EXISTS", self.cli("export", "handoff", "-o", str(link), code=2))
+        self.assertTrue(link.is_symlink())
+        self.assertFalse(link.exists())
+        self.assertIn("INSPECTION_FAILED", self.cli("export", "handoff", "-o", "missing/out.md", code=2))
+
+    def test_export_write_failure_leaves_no_partial_file(self):
+        from unittest.mock import patch
+        from topicboard.cli import build_parser, cmd_inspect
+        dest = self.home / "partial.md"
+        args = build_parser().parse_args(["export", "handoff", "--data-dir", str(self.db.data), "-o", str(dest)])
+        before = set(self.home.iterdir())
+        with patch("topicboard.cli.os.fsync", side_effect=OSError("simulated disk error")):
+            with self.assertRaises(Problem) as err:
+                cmd_inspect(args)
+            self.assertEqual(err.exception.body["error"], "EXPORT_FAILED")
+        self.assertEqual(before, set(self.home.iterdir()))
+
+    def test_doctor_distinguishes_unsafe_and_missing_views(self):
+        views = self.home / "TopicBoard"
+        alias = self.home / "alias"
+        alias.symlink_to(views, target_is_directory=True)
+        self.assertIn("UNSAFE_DIRECTORY", self.cli("doctor", "--views-dir", str(alias), code=2))
+        views.chmod(0o755)
+        self.assertIn("UNSAFE_DIRECTORY", self.cli("doctor", code=2))
+        views.chmod(0o700)
+        row = json.loads(self.cli("doctor", "--views-dir", str(self.home / "missing")))
+        self.assertTrue(row["ok"])
+        self.assertIn("MISSING_VIEWS_DIR", row["warnings"])
+        self.assertIn("UNSAFE_OUTPUT", self.cli("export", "handoff", "--views-dir", str(self.home / "missing"),
+                                                "-o", "missing", code=2))
+
+    def test_doctor_rejects_ambiguous_settings(self):
+        file = self.home / "app.json"
+        obj = json.loads(self.cli("snippet", "--client", "codex"))
+        file.write_text(json.dumps(obj))
+        pair = "codex=" + str(file)
+        self.assertIn("BAD_CONFIG", self.cli("doctor", "--config", "codex=missing.json",
+                                             "--config", pair, code=2))
+        executable = self.home / "python-other"
+        executable.write_text("#!/bin/sh\ntouch should-not-run\n")
+        executable.chmod(0o700)
+        obj["mcpServers"]["topicboard"]["command"] = str(executable)
+        file.write_text(json.dumps(obj))
+        self.assertIn("CHECK_LAUNCHER", self.cli("doctor", "--config", pair, code=2))
+        self.assertFalse((self.home / "should-not-run").exists())
+        cfg = self.db.data / "config.json"
+        for clients in ("   ", ["spark", " "], "spark, ,codex"):
+            cfg.write_text(json.dumps({"clients": clients}))
+            self.assertIn("BAD_CONFIG", self.cli("doctor", code=2))
+
 
 if __name__ == "__main__":
     unittest.main()

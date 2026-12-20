@@ -73,12 +73,20 @@ def authorize(conn: sqlite3.Connection, topic_id: str, branch: str) -> sqlite3.R
     return topic
 
 
-def handoff(conn: sqlite3.Connection, topic_id: str, target: str, lang: str) -> Dict[str, Any]:
-    """Build a pointer, never copy prose, move cursors or dispatch work."""
+def require_member(conn: sqlite3.Connection, topic_id: str, target: str) -> None:
+    """Only check recipients after verifying caller visibility and topic state."""
     check_client_name(target)
-    topic = authorize(conn, topic_id, target)
+    check(conn.execute("SELECT 1 FROM branches WHERE topic_id=? AND branch=?",
+                       (topic_id, target)).fetchone() is not None, "NOT_A_MEMBER")
+
+
+def handoff(conn: sqlite3.Connection, topic_id: str, target: str, lang: str,
+            caller: str = PUBLIC) -> Dict[str, Any]:
+    """Build a pointer, never copy prose, move cursors or dispatch work."""
+    topic = authorize(conn, topic_id, caller)
     check(not is_blind(topic), "BLIND_LOCKED")
     check(not topic["closed"], "CLOSED")
+    require_member(conn, topic_id, target)
     version = branch_head(conn, topic_id, target)
     subjects = [row[0] for row in conn.execute(
         "SELECT subject FROM assignments WHERE topic_id=? AND assignee=? ORDER BY subject",
@@ -91,7 +99,7 @@ def handoff(conn: sqlite3.Connection, topic_id: str, target: str, lang: str) -> 
         labels += ", …"
     if lang == "zh":
         prompt = (
-            f"请以 {target} 在 TopicBoard 用 topic_read 读取主题 {topic_id} 的最新状态。"
+            f"请以 {target} 在 TopicBoard 用本会话独立的 session_id 调用 topic_read，读取主题 {topic_id}。"
             f"生成提示时为 v{version}，当时分工为 {labels or '无'}。"
             "如需补读，用自己的上次确认版本作为 since_version，按 next_since_version 翻至 has_more=false。"
             "首次接手且需要完整历史时从 0 补读。再以普通读取核对目标、范围、冲突和 state.assignments。"
@@ -99,7 +107,7 @@ def handoff(conn: sqlite3.Connection, topic_id: str, target: str, lang: str) -> 
         )
     else:
         prompt = (
-            f"As {target}, use TopicBoard topic_read to check the latest state of {topic_id}. "
+            f"As {target}, use TopicBoard topic_read with your own session_id to check {topic_id}. "
             f"At generation (v{version}) your assignments were {labels or 'none'}. "
             "For deltas use your own last confirmed since_version (0 for full history), "
             "paging via next_since_version until has_more=false. Re-read without a cursor to check "
@@ -619,7 +627,8 @@ class Store:
                     hint="Owner must post a shared brief (kind='brief', subject='brief') before members submit blind answers.",
                 )
             if kind in ("decision", "resolution"):
-                check(topic["owner"] == client and not is_blind(topic), "OWNER_ONLY")
+                check(topic["owner"] == client, "OWNER_ONLY")
+                check(not is_blind(topic), "BLIND_LOCKED")
             if kind == "resolution":
                 st = compute_state(conn, topic, client)
                 check(sub in st["conflicts"] or sub in st["blockers"], "NO_OPEN_ISSUE")
@@ -637,8 +646,7 @@ class Store:
                     check(old_assignment is not None, "NOT_ASSIGNED")
                 else:
                     check(old_assignment is None, "ALREADY_ASSIGNED")
-                    check_client_name(who)
-                    authorize(conn, topic_id, who)
+                    require_member(conn, topic_id, who)
             else:
                 kind = "closed"
                 st = compute_state(conn, topic, client)
@@ -682,8 +690,7 @@ class Store:
         private = False
         if tool == "topic_handoff":
             with self.tx(write=False) as conn:
-                authorize(conn, args["topic_id"], client)
-                return dict(handoff(conn, args["topic_id"], args["to"], self.lang), client=client)
+                return dict(handoff(conn, args["topic_id"], args["to"], self.lang, caller=client), client=client)
         with self.tx(tool != "topic_list") as conn:
             if tool == "topic_list":
                 result = self._list(conn, client, args)

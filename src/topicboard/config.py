@@ -30,6 +30,7 @@ class Settings:
     clients: Tuple[str, ...]
     lang: str = "en"
     tz: str = "local"
+    views_is_symlink: bool = False
 
 
 def parse_clients(raw: Sequence[str] | str) -> Tuple[str, ...]:
@@ -63,8 +64,10 @@ def _read_config_file(data_dir: Path) -> dict:
             check(isinstance(obj[key], str) and bool(obj[key].strip()), "BAD_CONFIG", field=key)
     if "clients" in obj:
         clients = obj["clients"]
-        check(isinstance(clients, (str, list)) and bool(clients)
-              and all(isinstance(label, str) for label in clients), "BAD_CONFIG", field="clients")
+        labels = clients.split(",") if isinstance(clients, str) else clients
+        check(isinstance(labels, list) and labels
+              and all(isinstance(label, str) and label.strip() for label in labels),
+              "BAD_CONFIG", field="clients")
     return obj
 
 
@@ -109,7 +112,7 @@ def load_settings(
         or file_cfg.get("views_dir")
         or default_views_dir()
     )
-    resolved_views = Path(raw_views).expanduser().resolve()
+    views_path = Path(raw_views).expanduser()
 
     raw_clients = (
         clients
@@ -137,7 +140,8 @@ def load_settings(
 
     return Settings(
         data_dir=resolved_data,
-        views_dir=resolved_views,
+        views_dir=views_path.resolve(),
+        views_is_symlink=views_path.is_symlink(),
         clients=resolved_clients,
         lang=resolved_lang,
         tz=resolved_tz,

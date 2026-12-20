@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -52,7 +53,8 @@ def _check_file(settings: Settings, client: str, path: Path) -> dict:
         name = Path(cmd).name
         if name == "uvx" and args[:1] == ["topicboard-mcp"]:
             args = args[1:]
-        elif name.lower().startswith("python") and args[:3] == ["-m", "topicboard", "mcp"]:
+        elif (re.fullmatch(r"python(?:3(?:\.[0-9]+)?[td]?)?", name.lower())
+              and args[:3] == ["-m", "topicboard", "mcp"]):
             args = args[3:]
         else:
             check(name == "topicboard-mcp", "CHECK_LAUNCHER")
@@ -81,7 +83,8 @@ def _check_file(settings: Settings, client: str, path: Path) -> dict:
         hint = ("Use Python 3.11+ to check TOML." if code == "TOML_NEEDS_PYTHON_311" else
                 f"Check the named topicboard entry against topicboard snippet --client {client} "
                 f"--format {'toml' if path.suffix.lower() == '.toml' else 'json'}. Keep existing settings.")
-        return {"ok": False, "client": client, "error": code, "hint": hint}
+        status = "unsupported" if code == "TOML_NEEDS_PYTHON_311" else "failed"
+        return {"ok": False, "client": client, "status": status, "error": code, "hint": hint}
 
 
 def diagnose(db: Store, settings: Settings, topic_id: Optional[str], configs: list, local: bool) -> Dict[str, Any]:
@@ -89,15 +92,18 @@ def diagnose(db: Store, settings: Settings, topic_id: Optional[str], configs: li
     if local:
         home = Path.home()
         defaults = {
-            "codex": Path(os.getenv("CODEX_HOME") or home / ".codex") / "config.toml",
+            "codex": Path(os.getenv("CODEX_HOME") or home / ".codex").expanduser() / "config.toml",
             "antigravity": home / ".gemini/config/mcp_config.json",
             "workbuddy": home / ".workbuddy/mcp.json",
         }
         paths.update({key: defaults[key] for key in settings.clients if key in defaults})
+    explicit = set()
     for pair in configs:
         client, sep, path = pair.partition("=")
         check(bool(sep and path), "BAD_CONFIG", hint="Use --config CLIENT=FILE.")
         check_client_name(client)
+        check(client not in explicit, "BAD_CONFIG", hint="Specify only one --config file per client.")
+        explicit.add(client)
         paths[client] = Path(path).expanduser()
     check(not local or paths, "NO_KNOWN_CLIENTS", hint="Use --config CLIENT=FILE.")
     with db.tx(write=False) as conn:
@@ -108,11 +114,15 @@ def diagnose(db: Store, settings: Settings, topic_id: Optional[str], configs: li
             topic = authorize(conn, topic_id, PUBLIC)
             members = topic_info(conn, topic)["members"]
     warnings = []
-    try:
+    check(not settings.views_is_symlink, "UNSAFE_DIRECTORY", hint="Choose a non-symlink views directory.")
+    if settings.views_dir.exists():
         private_dir(settings.views_dir, create=False)
-        check((settings.views_dir / "INDEX.md").is_file(), "MISSING_INDEX")
-    except Problem as exc:
-        warnings.append(exc.body["error"])
+        index = settings.views_dir / "INDEX.md"
+        check(not index.is_symlink(), "UNSAFE_FILE", hint="Check the views index. It must not be a symlink.")
+        if not index.is_file():
+            warnings.append("MISSING_INDEX")
+    else:
+        warnings.append("MISSING_VIEWS_DIR")
     if pending:
         warnings.append("RENDER_PENDING")
     checks = []

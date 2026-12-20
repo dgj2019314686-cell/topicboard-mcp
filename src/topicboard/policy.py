@@ -41,6 +41,7 @@ KINDS = (
 # echoing user-provided payloads or treating a record as permission to act.
 HINTS = {
     "NOT_FOUND": "Check the server and client name. Use topic_list to find accessible topics.",
+    "NOT_A_MEMBER": "Use topic_read to check topic.members and choose a client in this topic.",
     "BAD_FIELDS": "Use the required fields and omit unsupported arguments.",
     "OWNER_ONLY": "Ask the topic owner to review this action.",
     "CLOSED": "This topic is closed. Read its final state before starting new work.",
@@ -202,16 +203,16 @@ def validate(tool: str, args: Any) -> None:
             )
         if not valid:
             if "enum" in prop:
-                raise Problem(
-                    "BAD_VALUE", field=key, allowed=prop["enum"],
-                    hint=("Choose a listed kind. Use verified for an evidence-backed review, "
-                          "proposal for a suggestion, or progress for work in progress. "
-                          "Owner and mode restrictions still apply."),
-                )
+                hint = f"Choose one of the listed values for {key}."
+                if key == "kind":
+                    hint = ("Choose a listed kind. Use verified for an evidence-backed review, "
+                            "proposal for a suggestion, or progress for work in progress. "
+                            "Owner and mode restrictions still apply.")
+                raise Problem("BAD_VALUE", field=key, allowed=prop["enum"], hint=hint)
             if "pattern" in prop:
                 hint = "Use 1-64 lowercase ASCII letters, digits, dots, underscores or hyphens. Start with a letter or digit and avoid '..'."
             elif expected_type is str:
-                hint = f"Use 1-{prop['maxLength']} characters on one line without surrounding spaces or control characters."
+                hint = f"Use 1-{prop.get('maxLength', 64)} characters on one line without surrounding spaces or control characters."
             elif expected_type is int:
                 hint = f"Use an integer from {prop['minimum']} to {prop['maximum']}."
             else:

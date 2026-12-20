@@ -12,6 +12,7 @@ import shlex
 import sqlite3
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -382,14 +383,25 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     finally:
         db.close()
     if args.output:
-        dest = Path(args.output).resolve()
-        check(settings.data_dir not in dest.parents and settings.views_dir not in dest.parents,
-              "UNSAFE_OUTPUT", hint="Choose a new file outside the data and managed views directories.")
+        path = Path(args.output)
+        dest = path.parent.resolve(strict=True) / path.name
+        # Compare directory identities, including aliases on case-insensitive volumes.
+        for managed in (settings.data_dir, settings.views_dir):
+            inside = managed.exists() and any(parent.samefile(managed) for parent in dest.parents)
+            check(dest != managed and not inside, "UNSAFE_OUTPUT",
+                  hint="Choose a new file outside the data and managed views directories.")
         try:
-            with Path(args.output).open("x", encoding="utf-8") as stream:
+            # Publish only a complete file. A hard link cannot replace an existing name.
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=dest.parent) as stream:
                 stream.write(text)
+                stream.flush()
+                os.fsync(stream.fileno())
+                os.link(stream.name, dest)
         except FileExistsError:
             raise Problem("OUTPUT_EXISTS", hint="Choose a new file. Exports never replace existing files.") from None
+        except OSError as exc:
+            raise Problem("EXPORT_FAILED", reason=type(exc).__name__,
+                          hint="Check free space, write permission and hard-link support, or omit -o for stdout.") from exc
     else:
         sys.stdout.write(text)
     return 0
