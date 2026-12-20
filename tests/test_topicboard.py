@@ -526,7 +526,9 @@ class TopicBoardTestCase(unittest.TestCase):
         lines = [json.loads(line) for line in stdout_buf.getvalue().decode("utf-8").splitlines()]
         self.assertEqual(len(lines), 3)
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "topicboard")
-        self.assertEqual(len(lines[1]["result"]["tools"]), 5)
+        self.assertEqual({item["name"] for item in lines[1]["result"]["tools"]}, {
+            "topic_list", "topic_read", "topic_handoff", "topic_checkpoint", "topic_assign", "topic_close",
+        })
         payload = json.loads(lines[2]["result"]["content"][0]["text"])
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["topics"][0]["topic_id"], "api-refactor")

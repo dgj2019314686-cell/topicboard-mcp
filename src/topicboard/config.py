@@ -58,6 +58,13 @@ def _read_config_file(data_dir: Path) -> dict:
     except ValueError as exc:
         raise RuntimeError(f"Invalid config JSON at {path}: {exc}") from exc
     check(isinstance(obj, dict), "BAD_CONFIG")
+    for key in ("lang", "tz", "views_dir"):
+        if key in obj:
+            check(isinstance(obj[key], str) and bool(obj[key].strip()), "BAD_CONFIG", field=key)
+    if "clients" in obj:
+        clients = obj["clients"]
+        check(isinstance(clients, (str, list)) and bool(clients)
+              and all(isinstance(label, str) for label in clients), "BAD_CONFIG", field="clients")
     return obj
 
 

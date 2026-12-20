@@ -9,13 +9,14 @@ import argparse
 import json
 import os
 import shlex
+import sqlite3
 import shutil
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from topicboard import __version__
-from topicboard.config import Settings, default_views_dir, load_settings, parse_clients, write_config
+from topicboard.config import default_views_dir, load_settings, parse_clients, write_config
 from topicboard.policy import (
     LANGUAGES,
     MODES,
@@ -27,7 +28,9 @@ from topicboard.policy import (
     check,
     check_client_name,
 )
-from topicboard.storage import Store, verify_integrity
+from topicboard.storage import (
+    Store, authorize, compute_state, fetch_events, handoff, is_blind, topic_info, verify_integrity,
+)
 
 
 def _emit(payload: Dict[str, Any]) -> None:
@@ -347,6 +350,51 @@ def cmd_snippet(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_inspect(args: argparse.Namespace) -> int:
+    """Read one board snapshot without updating sessions or Markdown projections."""
+    from topicboard.doctor import diagnose
+    from topicboard.renderer import render_log_doc, render_state_doc
+
+    settings = load_settings(
+        data_dir=args.data_dir, views_dir=args.views_dir, lang=args.lang, tz=args.tz
+    )
+    db = Store(settings.data_dir, settings.views_dir, lang=settings.lang, tz=settings.tz)
+    try:
+        if args.command == "doctor":
+            report = diagnose(db, settings, args.topic_id, args.config, args.local)
+            _emit(report)
+            return 0 if report["ok"] else 2
+        with db.tx(write=False) as conn:
+            if args.command == "handoff":
+                result = handoff(conn, args.topic_id, args.to, settings.lang)
+                if args.json:
+                    _emit(result)
+                else:
+                    print(result["prompt"])
+                return 0
+            topic = authorize(conn, args.topic_id, PUBLIC)
+            check(not is_blind(topic), "BLIND_LOCKED")
+            members = topic_info(conn, topic)["members"]
+            state = compute_state(conn, topic, PUBLIC)
+            history = fetch_events(conn, args.topic_id, PUBLIC)
+            text = render_state_doc(topic, state, members, settings.lang, standalone=True)
+            text += "\n\n" + render_log_doc(topic, history, settings.lang, standalone=True) + "\n"
+    finally:
+        db.close()
+    if args.output:
+        dest = Path(args.output).resolve()
+        check(settings.data_dir not in dest.parents and settings.views_dir not in dest.parents,
+              "UNSAFE_OUTPUT", hint="Choose a new file outside the data and managed views directories.")
+        try:
+            with Path(args.output).open("x", encoding="utf-8") as stream:
+                stream.write(text)
+        except FileExistsError:
+            raise Problem("OUTPUT_EXISTS", hint="Choose a new file. Exports never replace existing files.") from None
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="topicboard",
@@ -419,6 +467,28 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common_args(p_status)
     p_status.set_defaults(func=cmd_status)
 
+    doctor = sub.add_parser("doctor", help="Check the board and optionally compare local client settings.")
+    _add_common_args(doctor)
+    doctor.add_argument("--topic", dest="topic_id", help="Also verify membership for a shareable topic.")
+    doctor.add_argument("--config", action="append", default=[], metavar="CLIENT=FILE",
+                        help="Compare a JSON or TOML client file against this board (repeatable).")
+    doctor.add_argument("--local", action="store_true",
+                        help="Check known settings paths for configured Codex, Antigravity and WorkBuddy clients.")
+    doctor.set_defaults(func=cmd_inspect)
+
+    prompt = sub.add_parser("handoff", help="Print a paste-ready prompt for an existing member. No dispatch.")
+    _add_common_args(prompt)
+    prompt.add_argument("topic_id")
+    prompt.add_argument("--to", required=True, help="Recipient client name")
+    prompt.add_argument("--json", action="store_true", help="Include version and assignment keys as JSON.")
+    prompt.set_defaults(func=cmd_inspect)
+
+    export = sub.add_parser("export", help="Export a shareable topic and its history to one Markdown document.")
+    _add_common_args(export)
+    export.add_argument("topic_id")
+    export.add_argument("--output", "-o", help="New file only. Default is standard output.")
+    export.set_defaults(func=cmd_inspect)
+
     p_render = sub.add_parser("render", help="Force re-render all read-only Markdown views.")
     _add_common_args(p_render)
     p_render.set_defaults(func=cmd_render)
@@ -462,7 +532,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        code = args.func(args)
+        try:
+            code = args.func(args)
+        except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+            if args.func != cmd_inspect:
+                raise
+            raise Problem("INSPECTION_FAILED", reason=type(exc).__name__,
+                          hint="Check board configuration, database, paths and permissions.") from exc
         if code:
             sys.exit(code)
     except Problem as exc:

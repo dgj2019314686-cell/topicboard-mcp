@@ -162,6 +162,7 @@ def render_state_doc(
     digest: Dict[str, Any],
     members: List[str],
     lang: str = "en",
+    *, standalone: bool = False,
 ) -> str:
     t = STRINGS[lang]
     item = digest["latest"]
@@ -227,13 +228,17 @@ def render_state_doc(
     rows.extend(f"- {clean(k)} — {clean(v)}" for k, v in digest["references"].items())
     if digest.get("omitted"):
         rows += ["", t["omitted"]]
-    rows += ["", t["footer"]]
+    if not standalone:
+        rows += ["", t["footer"]]
     return "\n".join(rows)
 
 
-def render_log_doc(topic: sqlite3.Row, history: List[Dict[str, Any]], lang: str = "en") -> str:
+def render_log_doc(topic: sqlite3.Row, history: List[Dict[str, Any]], lang: str = "en",
+                   *, standalone: bool = False) -> str:
     t = STRINGS[lang]
-    rows = ["# " + clean(topic["title"]) + t["log_suffix"], "", t["back_state"]]
+    rows = ["# " + clean(topic["title"]) + t["log_suffix"]]
+    if not standalone:
+        rows += ["", t["back_state"]]
     for event in history:
         rows += [
             "",

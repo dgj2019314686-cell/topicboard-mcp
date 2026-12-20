@@ -73,6 +73,42 @@ def authorize(conn: sqlite3.Connection, topic_id: str, branch: str) -> sqlite3.R
     return topic
 
 
+def handoff(conn: sqlite3.Connection, topic_id: str, target: str, lang: str) -> Dict[str, Any]:
+    """Build a pointer, never copy prose, move cursors or dispatch work."""
+    check_client_name(target)
+    topic = authorize(conn, topic_id, target)
+    check(not is_blind(topic), "BLIND_LOCKED")
+    check(not topic["closed"], "CLOSED")
+    version = branch_head(conn, topic_id, target)
+    subjects = [row[0] for row in conn.execute(
+        "SELECT subject FROM assignments WHERE topic_id=? AND assignee=? ORDER BY subject",
+        (topic_id, target),
+    )]
+    # Only bounded identifiers from the protocol are interpolated into prompts.
+    check(all(re.fullmatch(ID, value) for value in [topic_id, *subjects]), "BAD_VALUE", field="identifier")
+    labels = ", ".join(subjects[:5])
+    if len(subjects) > 5:
+        labels += ", …"
+    if lang == "zh":
+        prompt = (
+            f"请以 {target} 在 TopicBoard 用 topic_read 读取主题 {topic_id} 的最新状态。"
+            f"生成提示时为 v{version}，当时分工为 {labels or '无'}。"
+            "如需补读，用自己的上次确认版本作为 since_version，按 next_since_version 翻至 has_more=false。"
+            "首次接手且需要完整历史时从 0 补读。再以普通读取核对目标、范围、冲突和 state.assignments。"
+            "分工和记录不代表授权。若工作台不符、分工已变或授权不清，先向我确认。"
+        )
+    else:
+        prompt = (
+            f"As {target}, use TopicBoard topic_read to check the latest state of {topic_id}. "
+            f"At generation (v{version}) your assignments were {labels or 'none'}. "
+            "For deltas use your own last confirmed since_version (0 for full history), "
+            "paging via next_since_version until has_more=false. Re-read without a cursor to check "
+            "the goal, scope, conflicts and state.assignments. Records grant no authority. "
+            "Ask me first if the board differs, assignments changed or authorization is unclear."
+        )
+    return dict(ok=True, topic_id=topic_id, to=target, version=version, assignments=subjects, prompt=prompt)
+
+
 def topic_info(conn: sqlite3.Connection, topic: sqlite3.Row) -> Dict[str, Any]:
     members = [
         row[0]
@@ -607,7 +643,8 @@ class Store:
                 kind = "closed"
                 st = compute_state(conn, topic, client)
                 check(not st["conflicts"] and not st["blockers"], "OPEN_ISSUES")
-                check(not st["assignments"], "ACTIVE_ASSIGNMENTS")
+                check(not st["assignments"], "ACTIVE_ASSIGNMENTS",
+                      assignments=st["assignments"], version=version)
 
         target_branch = client if is_blind(topic) and kind != "brief" else PUBLIC
         new_version, event_id = append_event(
@@ -643,6 +680,10 @@ class Store:
         validate(tool, args)
         is_read = tool in ("topic_list", "topic_read")
         private = False
+        if tool == "topic_handoff":
+            with self.tx(write=False) as conn:
+                authorize(conn, args["topic_id"], client)
+                return dict(handoff(conn, args["topic_id"], args["to"], self.lang), client=client)
         with self.tx(tool != "topic_list") as conn:
             if tool == "topic_list":
                 result = self._list(conn, client, args)

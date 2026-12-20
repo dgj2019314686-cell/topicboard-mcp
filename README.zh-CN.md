@@ -13,7 +13,7 @@
 
 [![三个独立的原生窗口里，Antigravity 起草英文 FAQ，Codex 翻译成中文，WorkBuddy 核对两版。](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-native-apps.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)
 
-**[下载 33 秒演示视频（1080p MP4）](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)** · [接入方法](#接入你常用的-ai-工具) · [跟着视频试一次](#跟着视频试一次) · TopicBoard 0.1.2
+**[下载 33 秒演示视频（1080p MP4）](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)** · [接入方法](#接入你常用的-ai-工具) · [跟着视频试一次](#跟着视频试一次) · 录制版本 0.1.2
 
 **工具之间共享什么？** 只有写入主题的内容。TopicBoard 把这些工作记录单独保存在同一台电脑的 SQLite 数据库里，不会自动同步各家的聊天记录。什么时候换工具、让谁接着做，都由你决定。
 
@@ -32,7 +32,17 @@
 
 ### 安装和初始化
 
-用 `uv tool install topicboard-mcp` 或 `pipx install topicboard-mcp` 安装，确保命令所在目录已加入 PATH。已有工作台请先执行 `topicboard backup`，再用 `uv tool upgrade topicboard-mcp` 或 `pipx upgrade topicboard-mcp` 升级。等手上任务结束再重连各客户端。0.1.1 数据库格式保持不变。
+用 `uv tool install topicboard-mcp` 或 `pipx install topicboard-mcp` 安装，确保命令所在目录已加入 PATH。已有工作台请先执行 `topicboard backup`，再用 `uv tool upgrade topicboard-mcp` 或 `pipx upgrade topicboard-mcp` 升级。等手上任务结束再重连各客户端。0.1.1 和 0.1.2 的数据库格式保持不变。
+
+也可用 Python 自带的虚拟环境和 pip 安装。
+
+```sh
+python3 -m venv ~/.venvs/topicboard
+. ~/.venvs/topicboard/bin/activate
+python -m pip install topicboard-mcp
+```
+
+保留这个虚拟环境。每次新开终端使用命令行时，先执行上面的第二行。升级前先备份，再在同一环境运行 `python -m pip install --upgrade topicboard-mcp`。
 
 新建工作台时只列出要参与的客户端。每个工具取一个**不同的小写名称**，第一个名称是示例主题的负责人。
 
@@ -48,6 +58,15 @@ topicboard snippet --client workbuddy --format json --no-render
 - 数据库、配置和备份默认位于 `~/.local/share/topicboard`，可用 `TOPICBOARD_DATA_DIR` 或 `--data-dir` 指定。Markdown 默认位于 `~/TopicBoard`，可用 `TOPICBOARD_VIEWS_DIR` 或 `--views-dir` 指定。
 - 客户端可以写数据库、没有视图目录写权限时，使用 `--no-render`，由有权限的客户端补刷视图。
 - 让各端分别调用 `topic_list`，都应看到 `welcome-topic`。再次初始化不会更改原主题成员。如果有一端看不到，先核对名称和路径，再用正确的成员名单新建主题。
+
+### 检查接入
+
+`topicboard doctor` 检查数据库完整性，列出默认客户端，提示 Markdown 索引缺失或有待刷新记录。加 `--topic welcome-topic` 可查看实际成员。诊断不会启动客户端。
+
+- 用 `topicboard doctor --local --topic welcome-topic` 允许检查默认客户端名单里 Codex、Antigravity 和 WorkBuddy 的常用配置路径。
+- 也可以指定文件，例如 `topicboard doctor --config "codex=$HOME/.codex/config.toml" --topic welcome-topic`。多个文件可重复使用 `--config 客户端名=文件路径`。手动指定的路径优先。
+- 工具比对 `snippet` 生成的 `topicboard` 条目，包括客户端名、启动程序和数据及视图的绝对路径。JSON 适用所有支持版本，检查 TOML 需 Python 3.11 及以上。自定义启动脚本或改名的连接需要手动核对。检查失败时退出码为 2，视图警告单独列出。
+- `live_connection: not_tested` 表示仍需在各客户端里用 `topic_list` 和 `topic_read` 验证实际连接。
 
 ### 只用 uvx 临时运行
 
@@ -81,6 +100,20 @@ topicboard create native-apps --mode relay --template writing \
 
 让 Codex 读回主题，就能看到每一棒是谁写的、写了什么。如果按上面的示例给 WorkBuddy 配了 `--no-render`，查看 Markdown 记录前先运行 `topicboard render` 刷新。默认路径是 `~/TopicBoard/native-apps/LOG.md`。
 
+### 让 AI 生成交接提示词
+
+英文稿保存后，可以直接对 Antigravity 说“请用 `topic_handoff` 为 `native-apps` 生成交给 Codex 的提示词，指定 `to=codex`。”把它的回复和你的要求一起发给 Codex。也可以在终端操作。
+
+```sh
+topicboard handoff native-apps --to codex
+topicboard handoff native-apps --to codex --json
+topicboard export native-apps -o native-apps.md
+```
+
+提示词包含主题编号、接手端、生成时的版本和最多五项分工标识。JSON 中会列出全部分工标识。目标客户端必须是该未结案主题的成员。工具不复制对话和原稿，不会派单、授予权限或改变读取进度。接手端需要先读最新状态。生成提示时的版本仅供参考，补读增量应从接手端自己上次确认的版本开始。
+
+`export` 将同一时刻的状态和完整共享流水合并为一个 Markdown 文件，即使视图尚未刷新也能读到已提交记录。省略 `-o` 则输出到终端。文件请建在数据和视图目录以外，已有文件不会覆盖。分享前请检查内容。两项功能都排除私有、受限和未揭晓的盲评主题。
+
 ## 需要明确分工时，可以这样做
 
 由人在终端创建主题。
@@ -99,6 +132,8 @@ topicboard create release-review --mode relay --title "版本复核" \
 4. **Codex**　经我确认后处理分歧、解除分工并结案，回读最终版本和 `REVIEW.md`。
 
 分工只记录责任。它不会自动启动其他工具、授予操作权限或锁定源文件。下一端由你启动，记录里请勿粘贴密钥和私人日志。
+
+如果 `kind` 填错，`BAD_VALUE` 会列出合法值并给出纠正建议。有证据的复核可以用 `verified`。提交复核不会自动解除分工。若结案返回 `ACTIVE_ASSIGNMENTS`，负责人应先核对未解除的事项，对已经验收的事项用原 `subject` 调用 `topic_assign`，指定 `assignee="release"`。每次写入和结案前都要重新核对版本。
 
 ## 接力时要留意的规则
 

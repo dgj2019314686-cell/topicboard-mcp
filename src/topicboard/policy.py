@@ -37,9 +37,34 @@ KINDS = (
 )
 
 
+# Stable codes remain machine-readable. Hints describe recovery without
+# echoing user-provided payloads or treating a record as permission to act.
+HINTS = {
+    "NOT_FOUND": "Check the server and client name. Use topic_list to find accessible topics.",
+    "BAD_FIELDS": "Use the required fields and omit unsupported arguments.",
+    "OWNER_ONLY": "Ask the topic owner to review this action.",
+    "CLOSED": "This topic is closed. Read its final state before starting new work.",
+    "AMBIGUOUS_CURSOR": "Use since_version or use_cursor, never both.",
+    "INVALID_CURSOR": "Check the board and branch. Read current state before resuming.",
+    "VERSION_CONFLICT": "Read missing updates and current state. Reassess before writing with a fresh request_id.",
+    "REQUEST_REUSED": "Replay the original payload exactly or use a fresh request_id for a different write.",
+    "ALREADY_ASSIGNED": "Read state.assignments. Only the owner can release an assignment.",
+    "NOT_ASSIGNED": "Read state.assignments and check the subject.",
+    "BLIND_LOCKED": "This operation is unavailable during independent review.",
+    "OPEN_ISSUES": "Read state.blockers and state.conflicts. The owner must resolve outstanding issues before closure.",
+    "ACTIVE_ASSIGNMENTS": (
+        "Read state.assignments. After acceptance, the owner can call topic_assign with the same subject "
+        "and assignee='release' for each completed assignment. Re-read the version before each write and closure."
+    ),
+    "INVALID_CLIENT": "Choose a valid lowercase client label. The names release and local-admin are reserved.",
+}
+
+
 class Problem(Exception):
     def __init__(self, code: str, **fields: Any) -> None:
         super().__init__(code)
+        if code in HINTS:
+            fields.setdefault("hint", HINTS[code])
         self.body: Dict[str, Any] = {"ok": False, "error": code, **fields}
 
 
@@ -115,6 +140,12 @@ TOOLS = [
         list(_KEY),
     ),
     spec(
+        "handoff",
+        "Make a read-only prompt for a fellow member on an open topic. No dispatch or authorization.",
+        {"topic_id": _KEY["topic_id"], "to": ident("Target client already in this topic")},
+        ["topic_id", "to"],
+    ),
+    spec(
         "checkpoint",
         "Record an evidence-backed checkpoint. Reuse subject for the same fact. Use a consistent summary per result. A changed result can reopen a resolution. Only the owner may post decision, resolution, or pre-answer blind brief. Read latest version first.",
         {
@@ -169,7 +200,23 @@ def validate(tool: str, args: Any) -> None:
                 and ("enum" not in prop or value in prop["enum"])
                 and ("pattern" not in prop or (bool(re.fullmatch(prop["pattern"], value)) and ".." not in value))
             )
-        check(valid, "BAD_VALUE", field=key)
+        if not valid:
+            if "enum" in prop:
+                raise Problem(
+                    "BAD_VALUE", field=key, allowed=prop["enum"],
+                    hint=("Choose a listed kind. Use verified for an evidence-backed review, "
+                          "proposal for a suggestion, or progress for work in progress. "
+                          "Owner and mode restrictions still apply."),
+                )
+            if "pattern" in prop:
+                hint = "Use 1-64 lowercase ASCII letters, digits, dots, underscores or hyphens. Start with a letter or digit and avoid '..'."
+            elif expected_type is str:
+                hint = f"Use 1-{prop['maxLength']} characters on one line without surrounding spaces or control characters."
+            elif expected_type is int:
+                hint = f"Use an integer from {prop['minimum']} to {prop['maximum']}."
+            else:
+                hint = "Use a boolean (true or false)."
+            raise Problem("BAD_VALUE", field=key, hint=hint)
     check(not (args.get("use_cursor") and "since_version" in args), "AMBIGUOUS_CURSOR")
 
 

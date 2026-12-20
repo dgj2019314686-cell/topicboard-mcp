@@ -14,7 +14,7 @@ Ask Antigravity to save a draft to a topic. Open Codex and ask it to pick up fro
 
 [![Antigravity drafts an English FAQ, Codex translates it into Chinese, and WorkBuddy checks both versions in their own desktop windows.](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-native-apps.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)
 
-**[Download the 33-second demo (1080p MP4)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)** · [Setup](#connect-your-apps) · [Try the same handoff](#try-the-handoff-from-the-video) · TopicBoard 0.1.2
+**[Download the 33-second demo (1080p MP4)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)** · [Setup](#connect-your-apps) · [Try the same handoff](#try-the-handoff-from-the-video) · Recorded with 0.1.2
 
 **What gets shared?** Only the updates saved to a topic. TopicBoard keeps them in a local SQLite database on the same computer, separate from each app’s chat history. You decide when to switch apps and what to ask next. Chats don’t sync automatically.
 
@@ -33,7 +33,17 @@ TopicBoard runs on macOS and Linux with Python 3.9+ and the standard library. Ea
 
 ### Install once
 
-Use `uv tool install topicboard-mcp` or `pipx install topicboard-mcp`. Ensure the tool directory is on your shell PATH. For an existing board, back it up first and upgrade with `uv tool upgrade topicboard-mcp` or `pipx upgrade topicboard-mcp`. Reconnect clients at a safe stopping point. The 0.1.1 database format is unchanged.
+Use `uv tool install topicboard-mcp` or `pipx install topicboard-mcp`. Ensure the tool directory is on your shell PATH. For an existing board, back it up first and upgrade with `uv tool upgrade topicboard-mcp` or `pipx upgrade topicboard-mcp`. Reconnect clients at a safe stopping point. The 0.1.1 and 0.1.2 database format is unchanged.
+
+If you use pip, install in a virtual environment.
+
+```sh
+python3 -m venv ~/.venvs/topicboard
+. ~/.venvs/topicboard/bin/activate
+python -m pip install topicboard-mcp
+```
+
+Keep that environment in place. Reactivate it in a new terminal before using the CLI. For upgrades, back up first and run `python -m pip install --upgrade topicboard-mcp` in the same environment.
 
 ### Initialize one board and generate a config for each tool
 
@@ -51,6 +61,15 @@ Paste each snippet into the corresponding MCP settings. Use `--format claude` fo
 - The database, configuration and backups live under `~/.local/share/topicboard` by default. Set `TOPICBOARD_DATA_DIR` or `--data-dir` to override. Markdown views default to `~/TopicBoard`. Set `TOPICBOARD_VIEWS_DIR` or `--views-dir` to override. Use `--lang zh` for Chinese views.
 - A sandboxed client can use `--no-render` if it can write to SQLite but cannot update the views. Another render-capable client can refresh them.
 - Each client should see `welcome-topic` via `topic_list`. Running init again preserves existing membership. If a tool is missing, check its name and paths, then create a new topic with the intended members.
+
+### Check your setup
+
+`topicboard doctor` checks database integrity, lists default clients and reports missing or pending Markdown views. Add `--topic welcome-topic` to see the actual members. These checks run locally and do not start apps.
+
+- Opt in to checking known settings files with `topicboard doctor --local --topic welcome-topic` for configured Codex, Antigravity and WorkBuddy clients.
+- Or specify files with `topicboard doctor --config "codex=$HOME/.codex/config.toml" --topic welcome-topic`. Repeat `--config CLIENT=FILE` for other clients. Explicit paths override defaults.
+- The checker compares the named `topicboard` entry from `snippet`, including the client name, executable and absolute data and view paths. JSON works on all supported versions. TOML inspection needs Python 3.11+. Custom wrappers and renamed entries need manual verification. Exit code 2 indicates a failed check. View warnings are reported separately.
+- `live_connection: not_tested` means you still need to verify the server in the app with `topic_list` and `topic_read`.
 
 ### Alternative using uvx only
 
@@ -83,6 +102,20 @@ Use each app’s usual chat box. Wait for it to save its work before moving on.
 3. **WorkBuddy** — Read `native-apps`. Check the English and Chinese answers point by point and save your findings to the topic.
 
 Ask Codex to read back the topic and show who saved each update. If you used `--no-render` for WorkBuddy as above, run `topicboard render` before checking the Markdown log at `~/TopicBoard/native-apps/LOG.md` (default path).
+
+### Pass the work on
+
+After saving the English draft, ask Antigravity to “use `topic_handoff` for `native-apps` with `to=codex` and show me the prompt.” Paste it in Codex with your request. You can also use the terminal.
+
+```sh
+topicboard handoff native-apps --to codex
+topicboard handoff native-apps --to codex --json
+topicboard export native-apps -o native-apps.md
+```
+
+The prompt includes the topic ID, target, snapshot version and up to five assignment keys. JSON includes all assigned keys. The target must be a member of the open topic. No conversation or draft is copied. The recipient needs to read the current state and use its own last confirmed version for deltas. The snapshot version is only a reference. No assignment, authorization, automatic dispatch or cursor update occurs.
+
+`export` reads the current state and full shared history in one snapshot, even if the Markdown views are stale. Omit `-o` to print to stdout. Use a new file outside the managed directories. Review the contents before sharing. Both commands exclude private, restricted and unrevealed blind topics.
 
 ## Another example with assignments
 
@@ -169,9 +202,12 @@ topicboard reveal db-bakeoff --approval-ref "human-review-ok" --versions '{"anti
 | :--- | :--- | :--- |
 | `topic_list` | Any member | List visible active (or closed) topics for this client. |
 | `topic_read` | Any member | Read compact state + recent events, or page deltas with `since_version` / `use_cursor`. |
+| `topic_handoff` | Member to member | Generate a read-only handoff prompt with `topic_id` and `to`. |
 | `topic_checkpoint` | Member (`decision` / `resolution` / `brief` are owner-only) | Record an evidence-backed `progress`, `verified`, `proposal`, `blocker`, `conflict`, `decision`, `resolution`, or blind `brief`. Note: only the topic owner may clear a blocker or conflict via `resolution`. |
 | `topic_assign` | Owner only | Record or release (`assignee="release"`) a task assignment. Never auto-dispatches agents. |
 | `topic_close` | Owner only | Close a topic once blockers, conflicts, and assignments are cleared; generates `REVIEW.md`. |
+
+A rejected checkpoint with an invalid `kind` returns `BAD_VALUE`, the allowed kinds and a correction hint. A review with evidence can use `verified`. It does not release an assignment. If closing returns `ACTIVE_ASSIGNMENTS`, the owner should check the remaining subjects, release accepted ones with `topic_assign` using `assignee="release"` and re-read the version before each write.
 
 ### Human Admin CLI (`topicboard`)
 
@@ -183,6 +219,9 @@ topicboard reveal db-bakeoff --approval-ref "human-review-ok" --versions '{"anti
 - `topicboard reveal <topic_id>` — Validate, back up, and atomically reveal a `blind` topic.
 - `topicboard render` — Force-rebuild all read-only Markdown views from SQLite.
 - `topicboard backup` — Create a hot, integrity-checked, read-only (`0400`) SQLite snapshot.
+- `topicboard doctor [--topic ID] [--local] [--config CLIENT=FILE]` — Check settings and membership.
+- `topicboard handoff ID --to CLIENT [--json]` — Prepare a prompt for another app.
+- `topicboard export ID [-o FILE]` — Save a single Markdown snapshot.
 - `topicboard status` — Run `PRAGMA quick_check`, foreign key, feed, head, and blind-visibility checks.
 - `topicboard contract` — Print the MCP tool JSON schemas.
 - `topicboard mcp --client <name>` — Run the stdio MCP server (alias of `topicboard-mcp`).

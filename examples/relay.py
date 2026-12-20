@@ -45,11 +45,15 @@ def connect(stack, command, env, label, *flags):
     send("initialize", dict(protocolVersion="2025-11-25", capabilities={},
                             clientInfo=dict(name="relay-demo", version="1")))
     send("notifications/initialized")
-    require(len(send("tools/list")["tools"]) == 5, "Tool discovery failed")
+    tools = {item["name"] for item in send("tools/list")["tools"]}
+    required = {"topic_" + action for action in ("list", "read", "checkpoint", "assign", "close", "handoff")}
+    require(required <= tools, "Tool discovery failed")
 
     def call(tool, **kw):
         if tool != "list":
-            kw.update(topic_id="handoff", session_id=label + "-demo")
+            kw["topic_id"] = "handoff"
+            if tool != "handoff":
+                kw["session_id"] = label + "-demo"
         result = send("tools/call", dict(name="topic_" + tool, arguments=kw))
         return json.loads(result["content"][0]["text"])
 
@@ -88,6 +92,8 @@ def main():
         assignment = a("assign", base_version=1, request_id="assign", subject="tests",
                        assignee="antigravity", summary="Check the build", evidence="demo plan")
         require(assignment["version"] == 2, "Assignment failed")
+        prompt = a("handoff", to="antigravity")
+        require(prompt["version"] == 2 and prompt["assignments"] == ["tests"], "Wrong handoff snapshot")
         require(b("read")["state"]["assignments"] == {"tests": "antigravity"}, "Lost assignment")
         print("v2  Codex records the reviewer. Antigravity reads its assignment.")
 
