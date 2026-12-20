@@ -1,4 +1,4 @@
-# TopicBoard (`topicboard-mcp`)
+# 继续使用你喜欢的 AI 工具，让它们协同工作。
 
 [![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/topicboard-mcp.svg)](https://pypi.org/project/topicboard-mcp/)
@@ -7,40 +7,28 @@
 
 [English](https://github.com/harry-water/topicboard-mcp#readme) | [简体中文](https://github.com/harry-water/topicboard-mcp/blob/main/README.zh-CN.md)
 
-**在一个 AI 工具里开始工作，换到另一个工具就能接着做。**
+**TopicBoard** 是一个轻量的本地 MCP 服务。每个 AI 工具接入一次，之后照常用各自的原生客户端。还是熟悉的界面、对话框和快捷键，工作习惯不用改。
 
-由你主导，在一块本地看板上完成 Codex、Antigravity 与 WorkBuddy 的真实交接。
+在 Antigravity 里写到一半，让它把草稿存到一个主题。打开 Codex，告诉它读哪个主题、接着做什么。**不用复制聊天记录，也不用从头再讲一遍。**
 
-[![Codex 登记事实，Antigravity 写英文，WorkBuddy 核对并写中文，Codex 验收两稿。](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-relay.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)
+[![三个独立的原生窗口里，Antigravity 起草英文 FAQ，Codex 翻译成中文，WorkBuddy 核对两版。](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-native-apps.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)
 
-**[下载 40 秒演示视频（MP4）](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)** · TopicBoard 0.1.2
+**[下载 33 秒演示视频（1080p MP4）](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)** · [接入方法](#接入你常用的-ai-工具) · [跟着视频试一次](#跟着视频试一次) · TopicBoard 0.1.2
 
-这段视频的中英文说明就是接力成果。Codex 核实事实，Antigravity 在 v4 写下英文，WorkBuddy 在 v7 引用英文原句并提交中文，Codex 在 v9 验收收尾。
+**工具之间共享什么？** 只有写入主题的内容。TopicBoard 把这些工作记录单独保存在同一台电脑的 SQLite 数据库里，不会自动同步各家的聊天记录。什么时候换工具、让谁接着做，都由你决定。
 
-演示在同一台 Mac 上逐端发起，剪去了等待时间。画面包括 Antigravity 和 WorkBuddy 桌面录屏，以及 Codex `app-server` 的实际输出回放。
+<details>
+<summary>这段演示是怎么拍的</summary>
 
-每个客户端通过独立的 stdio MCP 进程连接同一台电脑上的 SQLite 数据库。你可以在只读 Markdown 文件里查看进度。支持 macOS 和 Linux，运行时只用 Python 3.9+ 标准库，无需常驻服务、网络端口或云账号。
+三次操作都在同一台 Mac 上分别发起。Antigravity 写入英文原稿（v2），Codex 保存中文译文（v3），WorkBuddy 复核五个要点（v4）。这里的版本号都属于同一个主题 `native-apps`。
 
-## 无需安装 AI 应用，试跑模拟接力
+画面来自三个独立的原生窗口。Codex 这一步通过官方 `app-server` 执行，完成后在 Codex 桌面客户端打开真实会话录制。剪辑时裁切了画面，略去了等待时间，片头和片尾将三个窗口并排展示。
 
-```sh
-git clone https://github.com/harry-water/topicboard-mcp.git
-cd topicboard-mcp
-python3 examples/relay.py
-```
+</details>
 
-[接力演示](https://github.com/harry-water/topicboard-mcp/blob/main/examples/relay.py)用临时数据库启动三个独立 MCP 进程，模拟三款客户端的请求，逐步核对结果，无需安装 AI 应用。
+## 接入你常用的 AI 工具
 
-| 版本 | 可以看到的结果 |
-|---|---|
-| v2 | Codex 登记分工，Antigravity 读到自己负责的事项。 |
-| v4 | WorkBuddy 只收到一条新增记录。另一端重试 v3，版本仍为 v4。 |
-| v5 | 两端同时按 v4 提交，只有一端成功，另一端收到版本冲突提示。 |
-| v7 | Codex 解除分工并结案，WorkBuddy 读回结案状态。 |
-
-在同一源码目录执行 `python3 examples/demo.py` 还可以体验冲突裁决和独立盲测。
-
-## 让自己的工具接上同一个工作台
+支持 macOS 和 Linux，运行时只用 Python 3.9+ 标准库。每个客户端各自启动一个 stdio MCP 进程。无需为 TopicBoard 注册账号、部署常驻服务或开放网络端口。也可以直接查看自动生成的只读 Markdown 进度记录。
 
 ### 安装和初始化
 
@@ -73,7 +61,27 @@ uvx topicboard-mcp --client codex
 
 从源码运行时，在仓库目录把前面安装版示例里的 `topicboard` 换成 `PYTHONPATH="$PWD/src" python3 -m topicboard`。从 MCP 目录接入也要填写 `--client`。尚未建库时可以发现工具，实际调用会提示 `NOT_INITIALIZED`。请先核实目录，再决定是否新建。
 
-## 第一次交接可以这样做
+## 跟着视频试一次
+
+三个客户端接好后，在终端创建一次主题。
+
+```sh
+topicboard create native-apps --mode relay --template writing \
+  --title "我还能继续用原来的 AI 应用吗？" \
+  --goal "用中英文回答这个问题。" \
+  --scope "同一台电脑上，每个应用配置一次 MCP。继续用原来的应用。只共享保存的更新。聊天不会自动同步。每一轮由人发起。" \
+  --owner codex --members antigravity,codex,workbuddy
+```
+
+接下来就在各自的对话框里说。每次等它保存好，再打开下一个应用。
+
+1. **Antigravity**　读一下 TopicBoard 的 `native-apps` 主题，根据里面的说明写一句英文回答，存回主题。
+2. **Codex**　读一下 `native-apps` 里 Antigravity 写的英文，翻成自然的中文，存回同一个主题。把原文和译文给我看看。
+3. **WorkBuddy**　读一下 `native-apps`，逐条核对中英文意思是否一致，把核稿结论存回主题。
+
+让 Codex 读回主题，就能看到每一棒是谁写的、写了什么。如果按上面的示例给 WorkBuddy 配了 `--no-render`，查看 Markdown 记录前先运行 `topicboard render` 刷新。默认路径是 `~/TopicBoard/native-apps/LOG.md`。
+
+## 需要明确分工时，可以这样做
 
 由人在终端创建主题。
 
@@ -99,6 +107,25 @@ topicboard create release-review --mode relay --title "版本复核" \
 - **冲突**　各端可更新自己的实测结论。系统会保留其他来源的最新结论，继续核对负责人登记的决定和裁决。出现分歧时暂停结案，待负责人登记裁决。新一轮实验使用新事项名。默认逐字比较摘要，对 `p99 is 18ms` 与 `p99 = 18 ms` 等简单时长表述做有限归一化。系统无法自动理解任意自然语言或验证证据真假。
 - **回执**　建题或揭晓返回 `committed: true` 且 `projection: pending` 说明已经提交。若执行的是揭晓，成员此时已能看到答案。请用 `topicboard show` 核对，修复视图访问后在同一工作台执行 `topicboard render`，不要重复操作。
 - **可见范围**　`shared` 和 `public` 在 MCP 内限成员访问。即使只有部分成员参加，生成的 Markdown 也在公共视图目录，具备目录读取权限的程序都能看到。`restricted` 和 `private` 为冻结主题，仅本机 CLI 可见。揭晓前盲测答案不写入共享视图。
+
+## 无需安装 AI 应用，试跑模拟接力
+
+```sh
+git clone https://github.com/harry-water/topicboard-mcp.git
+cd topicboard-mcp
+python3 examples/relay.py
+```
+
+[接力演示](https://github.com/harry-water/topicboard-mcp/blob/main/examples/relay.py)用临时数据库启动三个独立 MCP 进程，模拟三款客户端的请求，逐步核对结果，无需安装 AI 应用。
+
+| 版本 | 可以看到的结果 |
+|---|---|
+| v2 | Codex 登记分工，Antigravity 读到自己负责的事项。 |
+| v4 | WorkBuddy 只收到一条新增记录。另一端重试 v3，版本仍为 v4。 |
+| v5 | 两端同时按 v4 提交，只有一端成功，另一端收到版本冲突提示。 |
+| v7 | Codex 解除分工并结案，WorkBuddy 读回结案状态。 |
+
+在同一源码目录执行 `python3 examples/demo.py` 还可以体验冲突裁决和独立盲测。
 
 ## 多模型独立盲测
 

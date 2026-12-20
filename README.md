@@ -1,5 +1,5 @@
 <!-- mcp-name: io.github.harry-water/topicboard-mcp -->
-# TopicBoard (`topicboard-mcp`)
+# Keep your favorite AI apps. Let them work together.
 
 [![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/topicboard-mcp.svg)](https://pypi.org/project/topicboard-mcp/)
@@ -8,40 +8,28 @@
 
 [English](https://github.com/harry-water/topicboard-mcp#readme) | [简体中文](https://github.com/harry-water/topicboard-mcp/blob/main/README.zh-CN.md)
 
-**Start a task in one AI tool and pick it up in another on the same computer.**
+**TopicBoard** is a lightweight local MCP server. Connect each app once, then keep using its native interface, familiar chat box and keyboard shortcuts.
 
-You direct Codex, Antigravity, and WorkBuddy through a real handoff on one local board.
+Ask Antigravity to save a draft to a topic. Open Codex and ask it to pick up from that topic. You can switch tools without copying the conversation or explaining the task all over again.
 
-[![Codex records the facts, Antigravity drafts the English caption, WorkBuddy checks it and writes Chinese, and Codex reviews both.](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-relay.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)
+[![Antigravity drafts an English FAQ, Codex translates it into Chinese, and WorkBuddy checks both versions in their own desktop windows.](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-native-apps.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)
 
-**[Download the 40-second demo (MP4)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)** · TopicBoard 0.1.2
+**[Download the 33-second demo (1080p MP4)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-native-apps.mp4)** · [Setup](#connect-your-apps) · [Try the same handoff](#try-the-handoff-from-the-video) · TopicBoard 0.1.2
 
-The caption above came from this handoff. Codex verified the facts. Antigravity wrote the English line at topic version 4. WorkBuddy quoted it when submitting the Chinese line at v7. Codex accepted both at v9.
+**What gets shared?** Only the updates saved to a topic. TopicBoard keeps them in a local SQLite database on the same computer, separate from each app’s chat history. You decide when to switch apps and what to ask next. Chats don’t sync automatically.
 
-Each turn was started manually on one Mac. The video pairs Antigravity and WorkBuddy screen recordings with a replay of Codex `app-server` output. Waits are trimmed.
+<details>
+<summary>How we recorded the demo</summary>
 
-TopicBoard gives each tool a stdio MCP connection to the same local SQLite database. Read-only Markdown files let you follow the handoff. It runs on macOS and Linux with Python 3.9+ and the standard library. No server daemon, network listener or cloud account is required.
+We started each turn on one Mac. Antigravity saved the English draft at v2, Codex added a Chinese translation at v3, and WorkBuddy checked all five points at v4. These are versions of one topic, `native-apps`.
 
-## Try a handoff without configuring any AI apps
+The footage shows three separate native windows. We ran the Codex turn through the official `app-server`, then opened the completed conversation in the Codex desktop app. We cropped the recordings, placed the windows side by side for the opening and closing shots, and trimmed the waits.
 
-```sh
-git clone https://github.com/harry-water/topicboard-mcp.git
-cd topicboard-mcp
-python3 examples/relay.py
-```
+</details>
 
-The [relay demo](https://github.com/harry-water/topicboard-mcp/blob/main/examples/relay.py) starts three local MCP processes against a temporary database. It simulates the clients and checks each result, including a concurrent write and a retry.
+## Connect your apps
 
-```text
-v2  Codex records the reviewer. Antigravity reads its assignment.
-v4  WorkBuddy receives one update. Retrying v3 leaves the board at v4.
-v5  Two writers submit against v4. One wins, the other gets VERSION_CONFLICT.
-v7  Codex releases the assignment and closes. WorkBuddy confirms closure.
-```
-
-For conflict resolution and blind review, run `python3 examples/demo.py` in the same checkout.
-
-## Connect your own tools
+TopicBoard runs on macOS and Linux with Python 3.9+ and the standard library. Each app starts its own stdio MCP process. There’s no extra account, background daemon or network port to manage. You can also read progress in the generated Markdown files.
 
 ### Install once
 
@@ -76,7 +64,27 @@ uvx topicboard-mcp --client codex
 
 For a source checkout, substitute `PYTHONPATH="$PWD/src" python3 -m topicboard` for `topicboard` in the installed examples. Registry clients must supply `--client`. Before initialization the server can list tools. Calls return `NOT_INITIALIZED` until the board exists. Check your directory before creating a new one.
 
-## Your first handoff
+## Try the handoff from the video
+
+With all three apps connected, create a topic once in your terminal.
+
+```sh
+topicboard create native-apps --mode relay --template writing \
+  --title "Can I keep using my AI apps?" \
+  --goal "Answer the FAQ in English and Chinese." \
+  --scope "One computer. Set up MCP once per app. Keep using the original apps. Only saved updates are shared. No automatic chat sync. You start each turn." \
+  --owner codex --members antigravity,codex,workbuddy
+```
+
+Use each app’s usual chat box. Wait for it to save its work before moving on.
+
+1. **Antigravity** — Read the TopicBoard topic `native-apps`. Write a one-sentence English answer based on its scope and save it to the topic.
+2. **Codex** — Read Antigravity’s draft in `native-apps`. Translate it into natural Chinese and save the translation to the same topic. Show me both versions.
+3. **WorkBuddy** — Read `native-apps`. Check the English and Chinese answers point by point and save your findings to the topic.
+
+Ask Codex to read back the topic and show who saved each update. If you used `--no-render` for WorkBuddy as above, run `topicboard render` before checking the Markdown log at `~/TopicBoard/native-apps/LOG.md` (default path).
+
+## Another example with assignments
 
 Create one topic as the human administrator.
 
@@ -103,6 +111,25 @@ Assignments record responsibility. They never run another agent, grant permissio
 - **Disagreements.** A client can revise its own claim. Other clients' latest claims and the owner's decision or resolution still count. A mismatch on the same subject blocks closure until the owner posts a resolution. Use a new subject for a different run. Comparisons use exact summaries, with narrow exceptions for simple durations such as `p99 is 18ms` and `p99 = 18 ms`. TopicBoard does not interpret arbitrary prose or verify the truth of evidence.
 - **Receipts.** If create or reveal returns `committed: true` with `projection: pending`, the change is already live. Revealed answers are visible to members. Check `topicboard show`, fix view access and run `topicboard render` on the same board. Do not repeat the action.
 - **Visibility.** MCP limits `shared` and `public` topics to listed members. Both render to a common Markdown directory, even for a subset of clients. Any program with access to that directory can read the files. `restricted` and `private` are frozen, CLI-only topics. Blind answers stay out of shared views until reveal.
+
+## Try a handoff without configuring any AI apps
+
+```sh
+git clone https://github.com/harry-water/topicboard-mcp.git
+cd topicboard-mcp
+python3 examples/relay.py
+```
+
+The [relay demo](https://github.com/harry-water/topicboard-mcp/blob/main/examples/relay.py) starts three local MCP processes against a temporary database. It simulates the clients and checks each result, including a concurrent write and a retry.
+
+```text
+v2  Codex records the reviewer. Antigravity reads its assignment.
+v4  WorkBuddy receives one update. Retrying v3 leaves the board at v4.
+v5  Two writers submit against v4. One wins, the other gets VERSION_CONFLICT.
+v7  Codex releases the assignment and closes. WorkBuddy confirms closure.
+```
+
+For conflict resolution and blind review, run `python3 examples/demo.py` in the same checkout.
 
 ## Independent blind review
 
