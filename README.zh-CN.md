@@ -9,11 +9,19 @@
 
 **在一个 AI 工具里开始工作，换到另一个工具就能接着做。**
 
-比如，Codex 跑完测试后写下结果和待核项，Antigravity 按分工复核，WorkBuddy 只看上次离开后新增的记录。由你决定下一棒交给谁。
+由你主导，在一块本地看板上完成 Codex、Antigravity 与 WorkBuddy 的真实交接。
+
+[![Codex 登记事实，Antigravity 写英文，WorkBuddy 核对并写中文，Codex 验收两稿。](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-relay.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)
+
+**[下载 40 秒演示视频（MP4）](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)** · TopicBoard 0.1.2
+
+这段视频的中英文说明就是接力成果。Codex 核实事实，Antigravity 在 v4 写下英文，WorkBuddy 在 v7 引用英文原句并提交中文，Codex 在 v9 验收收尾。
+
+演示在同一台 Mac 上逐端发起，剪去了等待时间。画面包括 Antigravity 和 WorkBuddy 桌面录屏，以及 Codex `app-server` 的实际输出回放。
 
 每个客户端通过独立的 stdio MCP 进程连接同一台电脑上的 SQLite 数据库。你可以在只读 Markdown 文件里查看进度。支持 macOS 和 Linux，运行时只用 Python 3.9+ 标准库，无需常驻服务、网络端口或云账号。
 
-## 先看一次跨工具接力
+## 无需安装 AI 应用，试跑模拟接力
 
 ```sh
 git clone https://github.com/harry-water/topicboard-mcp.git

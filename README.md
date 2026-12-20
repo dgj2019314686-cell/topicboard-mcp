@@ -10,7 +10,15 @@
 
 **Start a task in one AI tool and pick it up in another on the same computer.**
 
-Codex records which tests ran and what remains. Antigravity reads the assignment, checks the result and leaves a checkpoint. WorkBuddy reads just the changes since its last visit. You decide who acts next.
+You direct Codex, Antigravity, and WorkBuddy through a real handoff on one local board.
+
+[![Codex records the facts, Antigravity drafts the English caption, WorkBuddy checks it and writes Chinese, and Codex reviews both.](https://raw.githubusercontent.com/harry-water/topicboard-mcp/main/docs/media/topicboard-relay.gif)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)
+
+**[Download the 40-second demo (MP4)](https://github.com/harry-water/topicboard-mcp/releases/download/v0.1.2/topicboard-relay.mp4)** · TopicBoard 0.1.2
+
+The caption above came from this handoff. Codex verified the facts. Antigravity wrote the English line at topic version 4. WorkBuddy quoted it when submitting the Chinese line at v7. Codex accepted both at v9.
+
+Each turn was started manually on one Mac. The video pairs Antigravity and WorkBuddy screen recordings with a replay of Codex `app-server` output. Waits are trimmed.
 
 TopicBoard gives each tool a stdio MCP connection to the same local SQLite database. Read-only Markdown files let you follow the handoff. It runs on macOS and Linux with Python 3.9+ and the standard library. No server daemon, network listener or cloud account is required.
 
