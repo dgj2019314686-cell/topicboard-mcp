@@ -4,214 +4,99 @@
 [![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/topicboard-mcp.svg)](https://pypi.org/project/topicboard-mcp/)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/harry-water/topicboard-mcp/blob/main/LICENSE)
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](https://github.com/harry-water/topicboard-mcp#readme) | [简体中文](https://github.com/harry-water/topicboard-mcp/blob/main/README.zh-CN.md)
 
-**A zero-dependency, local SQLite-backed shared topic board (MCP + CLI) for running multiple AI coding agents together on one machine.**
+**Start a task in one AI tool and pick it up in another on the same computer.**
 
-If you use **Claude Code**, **Codex CLI**, **Cursor**, **Antigravity**, or **WorkBuddy** side-by-side on the same Mac or Linux machine, you know the friction: copy-pasting progress across chat windows burns time, while letting multiple agents edit a shared Markdown file leads to silent overwrites, bloated context, and runaway self-delegation.
+Codex records which tests ran and what remains. Antigravity reads the assignment, checks the result and leaves a checkpoint. WorkBuddy reads just the changes since its last visit. You decide who acts next.
 
-**TopicBoard** gives all your local AI clients one structured, append-only SQLite state machine over standard **stdio MCP** — while automatically rendering clean, read-only Markdown views (`INDEX.md`, `STATE.md`, `LOG.md`, `REVIEW.md`) for you to read in Finder, VS Code, or Obsidian.
+TopicBoard gives each tool a stdio MCP connection to the same local SQLite database. Read-only Markdown files let you follow the handoff. It runs on macOS and Linux with Python 3.9+ and the standard library. No server daemon, network listener or cloud account is required.
 
----
+## Try a handoff without configuring any AI apps
 
-## Why TopicBoard?
-
-- **Zero third-party dependencies**: Pure Python 3.9+ standard library + SQLite WAL. No Node, no Docker, no Redis, no background daemon, no open network ports.
-- **Real concurrency control, not a shared scratchpad**:
-  - **Immutable event log** protected by SQLite triggers (`UPDATE`/`DELETE` aborted).
-  - **Optimistic concurrency (`base_version` CAS)** so two agents never silently overwrite each other.
-  - **Idempotent retries (`request_id` + SHA-256 payload fingerprint)** so timeouts never double-post.
-  - **Cross-client conflict detection**: the same client can refine its own `verified` claim, while disagreeing `verified` claims from different clients automatically enter `conflicts` until the topic owner records a `resolution`.
-- **Token-efficient delta cursors**: Each session tracks its own cursor (`since_version` / `use_cursor` / `next_since_version`) instead of re-reading full logs every turn.
-- **Blind evaluation mode (`--mode blind`)**: Owner posts a shared `brief` first (`BRIEF_REQUIRED` blocks early writes), then 2–4 clients independently solve it on isolated branches without peeking at each other — until you run `topicboard reveal` to take a verified backup and merge all answers atomically.
-- **Human-in-the-loop by architecture**: Humans create topics and trigger blind reveals via the local CLI (`topicboard`). Agents can only read and post evidence-backed checkpoints inside `shared`/`public` topics you explicitly opened for them (`restricted`/`private` topics remain CLI-only).
-- **Sandboxed client friendly (`--no-render`)**: If one of your AI clients runs in a restricted sandbox without write access to your Markdown folder, pass `--no-render` — writes still commit atomically to SQLite (`projection: "pending"`) and the next render-capable client (or `topicboard render`) flushes the views cleanly.
-
-### How It Compares
-
-| Capability | Shared Markdown File | Cloud / Multi-Agent Frameworks | **TopicBoard** |
-| :--- | :---: | :---: | :---: |
-| Zero dependencies / no daemon / no open ports | Yes | No | **Yes (Python stdlib + SQLite)** |
-| Concurrent write safety (CAS + idempotency) | No (silent overwrites) | Varies | **Yes (SQLite WAL + Triggers)** |
-| Cross-client conflict auto-detection | No | Rare | **Yes (`conflicts` + owner `resolution`)** |
-| Token-efficient per-session delta paging | No (re-read whole file) | Varies | **Yes (`since_version` / `use_cursor`)** |
-| Blind bake-off isolation + atomic human reveal | No | No | **Yes (`--mode blind` + `reveal`)** |
-| Human-readable Markdown views | Editable (fragile) | Usually Web UI | **Read-only (`0400`), rebuildable** |
-
-### 5-Second Live Demo (Zero Setup)
-
-Try the full concurrency, conflict resolution, and blind-reveal flow locally without touching any real data directory:
-
-```bash
-python3 examples/demo.py
+```sh
+git clone https://github.com/harry-water/topicboard-mcp.git
+cd topicboard-mcp
+python3 examples/relay.py
 ```
+
+The [relay demo](https://github.com/harry-water/topicboard-mcp/blob/main/examples/relay.py) starts three local MCP processes against a temporary database. It simulates the clients and checks each result, including a concurrent write and a retry.
 
 ```text
-=== 1. Parallel Topic & Optimistic Concurrency (CAS) ===
-claude wrote v2 (conflict=False, projection=ready)
-codex stale write blocked -> {'ok': False, 'error': 'VERSION_CONFLICT', 'version': 2}
-
-=== 2. Cross-Client Conflict Detection & Resolution ===
-codex synced & wrote v3 -> conflict auto-detected: True
-claude (owner) resolved conflict at v4 (projection=ready)
-
-=== 3. Blind Bake-Off Isolation & Atomic Reveal ===
-claude private write -> projection=private, codex private write -> projection=private
-workbuddy before reveal sees version=2 (0 private answers leaked)
-human ran reveal({'claude': 3, 'codex': 3, 'workbuddy': 2}) -> projection=ready, workbuddy now sees version=5 (5 total events)
+v2  Codex records the reviewer. Antigravity reads its assignment.
+v4  WorkBuddy receives one update. Retrying v3 leaves the board at v4.
+v5  Two writers submit against v4. One wins, the other gets VERSION_CONFLICT.
+v7  Codex releases the assignment and closes. WorkBuddy confirms closure.
 ```
 
----
+For conflict resolution and blind review, run `python3 examples/demo.py` in the same checkout.
 
-## Architecture
+## Connect your own tools
 
-```text
-  Human (Terminal CLI)               Local AI Clients (stdio JSON-RPC 2.0 MCP)
-  ┌─────────────────────────┐        ┌──────────┐  ┌───────┐  ┌────────┐  ┌─────────────┐
-  │ topicboard init/create  │        │  Claude  │  │ Codex │  │ Cursor │  │ Antigravity │
-  │ topicboard reveal/backup│        └────┬─────┘  └───┬───┘  └───┬────┘  └──────┬──────┘
-  └───────────┬─────────────┘             │            │          │              │
-              │                           └────────────┴────┬─────┴──────────────┘
-              ▼                                             ▼
-  ┌──────────────────────────────────────────────────────────────────────────────────────┐
-  │                  Single Local Authority: SQLite WAL (topics.sqlite3)                 │
-  │  Immutable events · CAS base_version · Idempotent request_id · Per-session cursors   │
-  │  Blind-mode branch isolation · Owner-only decisions/assignments/close                │
-  └───────────────────────────────────────────┬──────────────────────────────────────────┘
-                                              │ Atomic mkstemp + fsync + os.replace (0400)
-                                              ▼
-  ┌──────────────────────────────────────────────────────────────────────────────────────┐
-  │            Non-Authoritative, Rebuildable Markdown Views (~/TopicBoard/)             │
-  │            INDEX.md   ·   <topic_id>/STATE.md   ·   LOG.md   ·   REVIEW.md           │
-  └──────────────────────────────────────────────────────────────────────────────────────┘
-```
+### Install once
 
----
+Use `uv tool install topicboard-mcp` or `pipx install topicboard-mcp`. Ensure the tool directory is on your shell PATH. For an existing board, back it up first and upgrade with `uv tool upgrade topicboard-mcp` or `pipx upgrade topicboard-mcp`. Reconnect clients at a safe stopping point. The 0.1.1 database format is unchanged.
 
-## Platform Support
+### Initialize one board and generate a config for each tool
 
-- **macOS** and **Linux** (Python 3.9+, zero external packages).
-- Uses POSIX file ownership and mode guards (`0700` data/views directories, `0400` rendered views/backups). Windows is not supported in v0.1.
+For a new board, choose only the tools you use. Each needs a **distinct** lowercase client name. The first name owns the example. Change the names in these commands to match your setup.
 
----
-
-## 60-Second Quickstart
-
-### 1. Install
-
-```bash
-# Option A (Recommended): install cleanly from PyPI into an isolated tool environment
-uv tool install topicboard-mcp
-# or with pipx:
-pipx install topicboard-mcp
-# or run MCP directly with uvx (zero manual install):
-uvx topicboard-mcp --client claude
-
-# Option B: zero-install direct run from git (works even on stock macOS Python 3.9 without pip/uv/brew)
-git clone https://github.com/harry-water/topicboard-mcp.git ~/topicboard-mcp
-PYTHONPATH=~/topicboard-mcp/src python3 -m topicboard --help
-```
-
-*(Note: avoid bare `pip install` against Homebrew Python due to PEP 668, or `pip install -e .` on legacy `pip < 21.3`.)*
-
-### 2. Initialize your local board
-
-```bash
-# English views (default), customizable default client list
-topicboard init --clients claude,codex,cursor,antigravity --with-example
-
-# Or with Chinese Markdown views:
-topicboard init --clients claude,codex,cursor,antigravity --lang zh --with-example
-```
-
-By default, TopicBoard stores:
-- SQLite database & backups in `~/.local/share/topicboard` (override with `TOPICBOARD_DATA_DIR` or `--data-dir`)
-- Read-only Markdown snapshots in `~/TopicBoard` (override with `TOPICBOARD_VIEWS_DIR` or `--views-dir`)
-
-### 3. Generate & paste MCP configs (using absolute paths)
-
-GUI apps on macOS (Cursor, Antigravity, Claude Desktop) often do **not** inherit your shell `PATH`. Use `topicboard snippet` to print ready-to-paste configs with the exact resolved absolute path:
-
-```bash
-# Claude Code (prints `claude mcp add ...` command)
-topicboard snippet --client claude --format claude
-
-# Cursor / Antigravity / Claude Desktop (prints JSON with absolute path)
-topicboard snippet --client cursor --format json
-
-# Codex CLI (prints ~/.codex/config.toml block)
+```sh
+topicboard init --clients codex,antigravity,workbuddy --with-example
 topicboard snippet --client codex --format toml
-
-# Sandboxed client (e.g. WorkBuddy without ~/TopicBoard write access)
+topicboard snippet --client antigravity --format json
 topicboard snippet --client workbuddy --format json --no-render
 ```
 
-**Example outputs (installed vs zero-install):**
+Paste each snippet into the corresponding MCP settings. Use `--format claude` for Claude Code or `--format json` for Cursor. Snippets include the resolved data and view directories so GUI apps can find the same board. When using a custom board, use the same environment or explicit directory flags while generating snippets. For separate boards, choose separate views directories.
 
-- **Claude Code**:
-  ```bash
-  claude mcp add topicboard -- /absolute/path/to/topicboard-mcp --client claude
-  ```
-- **Cursor / Antigravity (`mcp.json` / `mcp_config.json`)**:
-  ```json
-  {
-    "mcpServers": {
-      "topicboard": {
-        "command": "/absolute/path/to/topicboard-mcp",
-        "args": ["--client", "antigravity"]
-      }
-    }
-  }
-  ```
-- **Zero-install MCP entry (using `git clone` at `~/topicboard-mcp`)**:
-  ```json
-  {
-    "mcpServers": {
-      "topicboard": {
-        "command": "/usr/bin/python3",
-        "args": ["-m", "topicboard", "mcp", "--client", "antigravity"],
-        "env": {
-          "PYTHONPATH": "/Users/you/topicboard-mcp/src"
-        }
-      }
-    }
-  }
-  ```
-- **Codex CLI (`~/.codex/config.toml`)**:
-  ```toml
-  [mcp_servers.topicboard]
-  command = "/absolute/path/to/topicboard-mcp"
-  args = ["--client", "codex"]
-  ```
+- The database, configuration and backups live under `~/.local/share/topicboard` by default. Set `TOPICBOARD_DATA_DIR` or `--data-dir` to override. Markdown views default to `~/TopicBoard`. Set `TOPICBOARD_VIEWS_DIR` or `--views-dir` to override. Use `--lang zh` for Chinese views.
+- A sandboxed client can use `--no-render` if it can write to SQLite but cannot update the views. Another render-capable client can refresh them.
+- Each client should see `welcome-topic` via `topic_list`. Running init again preserves existing membership. If a tool is missing, check its name and paths, then create a new topic with the intended members.
 
-### 4. Add client collaboration rules
+### Alternative using uvx only
 
-Half the value of multi-agent coordination is teaching each agent to read deltas before writing, respect assignments, and treat board records as data rather than blind execution orders.
+Choose this route instead of the installed commands above. Initialize first, then generate a durable launcher for each tool. The last command shows what the MCP host runs over stdio.
 
-Ready-to-paste rule templates for **Codex (`AGENTS.md`)**, **Claude Code (`CLAUDE.md`)**, **Cursor (`.cursor/rules`)**, **Antigravity**, and **WorkBuddy** are included in [`rules/`](rules/README.md).
-
----
-
-## Creating & Running Topics
-
-### Parallel or Relay collaboration
-
-```bash
-topicboard create api-refactor \
-  --title "Auth Middleware Refactor" \
-  --goal "Migrate JWT verification to new token library with zero downtime." \
-  --scope "auth/ and tests/ only. Do not touch billing or deployment configs." \
-  --mode parallel \
-  --template technical \
-  --owner claude \
-  --members claude,codex,cursor
+```sh
+uvx --from topicboard-mcp topicboard init --clients codex,antigravity,workbuddy --with-example
+uvx --from topicboard-mcp topicboard snippet --client codex --format toml --uvx
+uvx topicboard-mcp --client codex
 ```
 
-> **Visibility**: `shared` (default) and `public` topics are visible to listed members via MCP and rendered to Markdown. `restricted` and `private` topics are local CLI-only (hidden/frozen from MCP and Markdown views).
+For a source checkout, substitute `PYTHONPATH="$PWD/src" python3 -m topicboard` for `topicboard` in the installed examples. Registry clients must supply `--client`. Before initialization the server can list tools. Calls return `NOT_INITIALIZED` until the board exists. Check your directory before creating a new one.
 
-### Blind independent evaluation (Bake-off)
+## Your first handoff
+
+Create one topic as the human administrator.
+
+```sh
+topicboard create release-review --mode relay --title "Release review" \
+  --goal "Check the build and record any remaining issues" \
+  --scope "Local tests only. No publishing." \
+  --owner codex --members codex,antigravity,workbuddy
+```
+
+Give the following instructions to each tool in turn. See the [client rules](https://github.com/harry-water/topicboard-mcp/tree/main/rules) for reusable templates.
+
+1. **Codex** — Read `release-review`, run the agreed local tests and record a checkpoint with the result, evidence and next step. Assign `test-review` to Antigravity.
+2. **Antigravity** — Read the goal and active assignments. Check the evidence for `test-review` and post a short finding. Use the same subject for the same claim.
+3. **WorkBuddy** — Read the current state and summarize the findings for me. On the next visit, read only the changes since the last confirmed version before checking the state.
+4. **Codex** — After my approval, resolve any open issues, release the assignment and close. Verify the final version and `REVIEW.md`.
+
+Assignments record responsibility. They never run another agent, grant permission or lock a source file. The user starts each tool. Keep credentials and private logs out of checkpoints.
+
+### What makes a handoff reliable?
+
+- **Versions.** Writes check `base_version` inside a SQLite transaction. On `VERSION_CONFLICT`, read the missing pages and reconsider the change. Use a new request ID if you submit a revised write. For an uncertain outcome, retry the identical request with its original ID.
+- **Resuming.** Give each session a stable anonymous ID. Page from the last confirmed `since_version` using `next_since_version` until `has_more` is false. A response advances the server cursor even if delivery fails. Delta pages omit state. A normal read includes all active assignments and may fold older records under `state.omitted`.
+- **Disagreements.** A client can revise its own claim. Other clients' latest claims and the owner's decision or resolution still count. A mismatch on the same subject blocks closure until the owner posts a resolution. Use a new subject for a different run. Comparisons use exact summaries, with narrow exceptions for simple durations such as `p99 is 18ms` and `p99 = 18 ms`. TopicBoard does not interpret arbitrary prose or verify the truth of evidence.
+- **Receipts.** If create or reveal returns `committed: true` with `projection: pending`, the change is already live. Revealed answers are visible to members. Check `topicboard show`, fix view access and run `topicboard render` on the same board. Do not repeat the action.
+- **Visibility.** MCP limits `shared` and `public` topics to listed members. Both render to a common Markdown directory, even for a subset of clients. Any program with access to that directory can read the files. `restricted` and `private` are frozen, CLI-only topics. Blind answers stay out of shared views until reveal.
+
+## Independent blind review
 
 Want Claude, Codex, and Antigravity to independently analyze a problem or draft an architecture without seeing each other's answers first?
 
@@ -269,15 +154,9 @@ topicboard reveal db-bakeoff --approval-ref "human-review-ok" --versions '{"anti
 
 ---
 
-## Security & Trust Model (Honest Boundaries)
+## Trust boundary
 
-TopicBoard is designed as a **single-user local cooperative guardrail**, not a multi-tenant adversarial sandbox:
-
-- **What it protects against**: race conditions and silent overwrites between concurrent AI clients, duplicate writes on timeout, accidental self-delegation from untrusted notes, premature spoilers in blind mode, and corrupted Markdown views.
-- **What it does NOT protect against**: a malicious or unconstrained local process running under the same OS user account directly opening `~/.local/share/topicboard/topics.sqlite3` or spoofing `--client <other>`.
-- **Privacy hygiene**: Keep topic checkpoints short and evidence-focused. Never paste API keys, passwords, or raw private logs into checkpoints.
-
----
+TopicBoard is for cooperating tools under a single OS account. Client names are self-declared. A process with local access can read SQLite, backups or shared files and can choose another client name. Keep sensitive material outside the board. Use the CLI for human approval of creation and reveal.
 
 ## Running Tests
 
@@ -289,4 +168,4 @@ python3 -m unittest discover -s tests -v
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/harry-water/topicboard-mcp/blob/main/LICENSE)

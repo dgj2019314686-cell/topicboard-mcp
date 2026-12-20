@@ -186,7 +186,10 @@ def main() -> None:
             )
             wb_read = store.call("workbuddy", "topic_read", {"topic_id": "db-bakeoff", "session_id": "wb-1"}, can_render=False)
             print(f"claude private write -> projection={c_priv['projection']}, codex private write -> projection={x_priv['projection']}")
-            print(f"workbuddy before reveal sees version={wb_read['version']} (0 private answers leaked)")
+            private = [e for e in wb_read["events"] if e["branch"] != "@"]
+            if private or wb_read["version"] != 2:
+                raise RuntimeError("Unexpected pre-reveal visibility")
+            print(f"workbuddy before reveal sees version={wb_read['version']} ({len(private)} private answers leaked)")
 
             versions = store.branch_versions("db-bakeoff")
             proj = store.reveal("db-bakeoff", versions, "demo-human-approval")

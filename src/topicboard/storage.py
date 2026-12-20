@@ -121,8 +121,28 @@ def fetch_events(
     return [{k: v for k, v in dict(row).items() if v != ""} for row in rows]
 
 
+# Only normalize complete duration measurements. Do not infer equivalence
+# from arbitrary prose, evidence strings, similar spelling or unit conversions.
+_DURATION = re.compile(
+    r"(?:(?P<label>[A-Za-z][A-Za-z0-9_.-]*)"
+    r"(?: +is +| *[=:] *))?"
+    r"(?P<value>[+-]?[0-9]+(?:\.[0-9]+)?) *(?P<unit>ms|毫秒|s|秒)"
+)
+
+
+def claim_key(summary: str) -> tuple:
+    match = _DURATION.fullmatch(summary)
+    if match is None:
+        return ("text", summary)
+    unit = match["unit"]
+    return ("duration", match["label"], match["value"], {"毫秒": "ms", "秒": "s"}.get(unit, unit))
+
+
 def compute_state(conn: sqlite3.Connection, topic: sqlite3.Row, branch: str) -> Dict[str, Any]:
     topic_id = topic["topic_id"]
+    # facts is a compact display. Never discard a second client's agreement
+    # when checking later revisions by the first (or second) client.
+    claims: Dict[str, Dict[str, Dict[str, Any]]] = {}
     facts: Dict[str, Any] = {}
     decisions: Dict[str, Any] = {}
     blocks: Dict[str, Any] = {}
@@ -142,6 +162,7 @@ def compute_state(conn: sqlite3.Connection, topic: sqlite3.Row, branch: str) -> 
                 conflicts.pop(subject, None)
                 blocks.pop(subject, None)
                 facts.pop(subject, None)
+                claims.pop(subject, None)
                 decisions[subject] = item
             elif kind == "blocker":
                 blocks[subject] = item
@@ -152,17 +173,24 @@ def compute_state(conn: sqlite3.Connection, topic: sqlite3.Row, branch: str) -> 
                     group.append(old)
                 group.append(item)
             else:
-                table = facts if kind == "verified" else decisions
-                old = table.get(subject)
-                if subject in conflicts or (
-                    old and old["summary"] != item["summary"] and old["client"] != item["client"]
-                ):
-                    group = conflicts.setdefault(subject, [])
-                    if old and not group:
-                        group.append(old)
-                    group.append(item)
+                # A resolution resets earlier claims and becomes the new
+                # baseline. Only a resolution clears a pending disagreement.
+                current = claims.setdefault(subject, {})
+                if kind == "verified":
+                    current[item["client"]] = item
+                    facts[subject] = item
                 else:
-                    table[subject] = item
+                    decisions[subject] = item
+                if subject in conflicts:
+                    conflicts[subject].append(item)
+                else:
+                    others = list(current.values())
+                    if subject in decisions:
+                        others.append(decisions[subject])
+                    key = claim_key(item["summary"])
+                    different = [v for v in others if claim_key(v["summary"]) != key]
+                    if different:
+                        conflicts[subject] = [*different, item]
         if "reference" in event:
             refs[subject] = event["reference"]
         latest = event
@@ -200,6 +228,10 @@ def compact_state(state_obj: Dict[str, Any]) -> Dict[str, Any]:
     omitted: Dict[str, int] = {}
     for name, values in state_obj.items():
         if name in ("latest", "brief"):
+            continue
+        if name == "assignments":
+            # A missing assignment can cause two tools to edit the same file.
+            out[name] = dict(values)
             continue
         pairs = list(values.items())
         if name in ("verified", "decisions", "blockers"):
@@ -316,7 +348,7 @@ class Store:
                 resolved_data.exists() and (resolved_data / "topics.sqlite3").exists(),
                 "NOT_INITIALIZED",
                 data_dir=str(resolved_data),
-                hint="Database not initialized. Run `topicboard init` first.",
+                hint="Check the selected data directory. Run 'topicboard init' for a new board, then retry.",
             )
         self.data = private_dir(resolved_data, create=initialize)
         self.views = Path(views).expanduser().resolve()
@@ -342,7 +374,7 @@ class Store:
             existed or initialize,
             "NOT_INITIALIZED",
             data_dir=str(self.data),
-            hint="Database not initialized. Run `topicboard init` first.",
+            hint="Check the selected data directory. Run 'topicboard init' for a new board, then retry.",
         )
         uri = self.path.as_uri() + ("?mode=rw" if existed else "?mode=rwc")
         self.c = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=8)
@@ -388,6 +420,7 @@ class Store:
             check_client_name(member)
             if member not in member_list:
                 member_list.append(member)
+        check(topic_id != "index.md", "RESERVED_TOPIC_ID", hint="Choose a name other than index.md.")
         check(owner in member_list, "BAD_TOPIC", detail="owner must be included in members")
         check(
             bool(re.fullmatch(ID, topic_id))

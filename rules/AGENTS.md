@@ -14,3 +14,9 @@ When working on a registered TopicBoard topic via the `topicboard` MCP server:
    - On `VERSION_CONFLICT`, read the delta first and retry with the new `base_version` and a new `request_id` only if your update still applies.
    - On timeout or uncertain outcome, check receipts or retry with the **exact same `request_id` and parameters**.
    - If a write returns `ok: true` with `projection: "pending"`, the database commit succeeded and only the Markdown view needs a refresh — **do not resubmit the write**.
+
+### Handing work to another tool
+
+- Leave a short checkpoint with a stable subject, what you verified, a reproducible reference and the next step. The user authorizes the next tool separately.
+- When resuming after an interruption, page from the last **confirmed** version using `since_version`. Read the current state separately. If `state.omitted` mentions the relevant section, check its history back to a known baseline or version 0 before acting.
+- Keep each result summary consistent across clients. New evidence can reopen a resolved disagreement. Use a distinct subject for a different experiment.

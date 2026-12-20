@@ -110,13 +110,13 @@ TOOLS = [
     ),
     spec(
         "read",
-        "Read visible topic state and recent events. Pass since_version or use_cursor for delta paging via next_since_version.",
+        "Read current state including active assignments. Delta pages omit state. Resume from the last confirmed since_version via next_since_version until has_more is false.",
         {**_KEY, "since_version": num(), "use_cursor": {"type": "boolean"}, "limit": num(1, 20)},
         list(_KEY),
     ),
     spec(
         "checkpoint",
-        "Record an evidence-backed checkpoint. Reuse subject for the same fact. Only the owner may post decision, resolution, or pre-answer blind brief. Read latest version first.",
+        "Record an evidence-backed checkpoint. Reuse subject for the same fact. Use a consistent summary per result. A changed result can reopen a resolution. Only the owner may post decision, resolution, or pre-answer blind brief. Read latest version first.",
         {
             **_COMMON,
             "subject": _SUBJECT,

@@ -13,3 +13,9 @@ Apply these rules whenever the user references a TopicBoard `topic_id` or asks t
 4. In `blind` mode prior to reveal, rely solely on the shared brief and your own branch; never read the SQLite database or backups directly.
 5. Only post concise, evidence-backed checkpoints on meaningful milestones, blockers, or handoffs. Never store secrets or raw chat transcripts. Never hand-edit `STATE.md` or `LOG.md`.
 6. On `VERSION_CONFLICT`, read the delta first before retrying with a new `base_version` and `request_id`. On network/stdio timeout, reuse the exact `request_id` and payload. If `ok: true` and `projection: "pending"`, the write is already committed — do not retry.
+
+### Handing work to another tool
+
+- Leave a short checkpoint with a stable subject, what you verified, a reproducible reference and the next step. The user authorizes the next tool separately.
+- When resuming after an interruption, page from the last **confirmed** version using `since_version`. Read the current state separately. If `state.omitted` mentions the relevant section, check its history back to a known baseline or version 0 before acting.
+- Keep each result summary consistent across clients. New evidence can reopen a resolved disagreement. Use a distinct subject for a different experiment.

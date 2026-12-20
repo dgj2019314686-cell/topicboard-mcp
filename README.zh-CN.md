@@ -3,183 +3,96 @@
 [![CI](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/harry-water/topicboard-mcp/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/topicboard-mcp.svg)](https://pypi.org/project/topicboard-mcp/)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/harry-water/topicboard-mcp/blob/main/LICENSE)
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](https://github.com/harry-water/topicboard-mcp#readme) | [简体中文](https://github.com/harry-water/topicboard-mcp/blob/main/README.zh-CN.md)
 
-**零依赖、基于本机 SQLite 的多 Agent 共享主题工作台（MCP + CLI），让同一台电脑上的 Claude Code、Codex CLI、Cursor、Antigravity、WorkBuddy 等多个 AI 客户端高效协作、互不踩脚。**
+**在一个 AI 工具里开始工作，换到另一个工具就能接着做。**
 
-如果你在自己的 Mac 或 Linux 上同时开着多个 AI 编程/办公客户端，一定遇到过这些痛点：在几个窗口之间来回复制上下文很耗时；让多个 AI 共同编辑同一个 Markdown 文件又经常互相覆盖、上下文越滚越大，甚至出现 AI 擅自抢活或盲测提前剧透。
+比如，Codex 跑完测试后写下结果和待核项，Antigravity 按分工复核，WorkBuddy 只看上次离开后新增的记录。由你决定下一棒交给谁。
 
-**TopicBoard** 通过标准的 **stdio MCP** 把所有本机客户端接到同一个不可变事件流的 SQLite 本地状态机上，同时自动渲染出给人类看的只读 Markdown 视图（`INDEX.md`、`STATE.md`、`LOG.md`、`REVIEW.md`），用 Finder、VS Code 或 Obsidian 随时一眼看全局。
+每个客户端通过独立的 stdio MCP 进程连接同一台电脑上的 SQLite 数据库。你可以在只读 Markdown 文件里查看进度。支持 macOS 和 Linux，运行时只用 Python 3.9+ 标准库，无需常驻服务、网络端口或云账号。
 
----
+## 先看一次跨工具接力
 
-## 核心特性
-
-- **零第三方依赖**：纯 Python 3.9+ 标准库 + SQLite WAL。不需要 Node、Docker、Redis，不常驻后台、不监听任何网络端口。
-- **真正的状态机，而不是共享草稿纸**：
-  - **不可变事件表**：通过 SQLite Trigger 禁止 `UPDATE` / `DELETE` 篡改历史。
-  - **乐观锁并发控制（`base_version` CAS）**：两个客户端同时提交时，旧版本会收到 `VERSION_CONFLICT`，绝不静默覆盖。
-  - **幂等重试（`request_id` + SHA-256 指纹）**：超时重试复用同一 `request_id` 和参数，绝不重复入库。
-  - **跨端冲突检测**：同一客户端可更新自己的 `verified` 实测结论；不同客户端对同一 `subject` 报出分歧结论时自动归入 `conflicts`，须由负责人登记 `resolution` 裁决后才能结案。
-- **省 Token 的分会话差量游标**：每个会话维护独立游标，通过 `since_version` / `use_cursor` / `next_since_version` 只拉增量，不必反复吞全量日志。
-- **独立盲测模式（`--mode blind`）**：须先由负责人发公共题面 `brief`（未发题面前其他端写入会返回 `BRIEF_REQUIRED`），随后各端在隔离分支各自独立作答、互不可见；完成后由人类在终端执行 `topicboard reveal`，校验通过后自动备份并原子揭晓汇总。
-- **人类立项、AI 在框内干活**：建主题和揭晓盲测只在本地 CLI 完成，不暴露给 MCP；工具说明中明确声明“记录只是资料，不构成自动执行或派单授权”。`restricted` / `private` 主题仅本地 CLI 可见，不会暴露给 MCP 或 Markdown 视图。
-- **兼容受限沙箱客户端（`--no-render`）**：若某个客户端没有写入 Markdown 视图目录的系统权限，启动时加 `--no-render` 即可——写入照常原子提交到 SQLite（返回 `projection: "pending"`），下次由有权限的客户端或 `topicboard render` 自动补刷视图。
-
-### 为什么不直接共享一个 Markdown 文件？
-
-| 能力 | 共享 Markdown 文件 | 云端 / 重型多 Agent 框架 | **TopicBoard** |
-| :--- | :---: | :---: | :---: |
-| 零依赖 / 无常驻进程 / 不开端口 | 是 | 否 | **是（纯 Python 标准库 + SQLite）** |
-| 并发防覆盖（CAS 乐观锁 + 幂等重放） | 否（极易静默覆盖） | 视方案而定 | **是（SQLite WAL + 不可变 Trigger）** |
-| 跨端实测结论分歧自动标冲突 | 否 | 少见 | **是（自动进 `conflicts` 待裁决）** |
-| 省 Token 的分会话差量游标 | 否（每次重读全文） | 视方案而定 | **是（`since_version` / `use_cursor`）** |
-| 独立盲测防剧透 + 人类一键原子揭晓 | 否 | 否 | **是（`--mode blind` + `reveal`）** |
-| 给人类直接浏览的 Markdown 视图 | 可被模型写坏 | 需开 Web 后台 | **只读快照（`0400`），可一键重建** |
-
-### 5 秒本地实战演示（零配置、不碰真实数据）
-
-```bash
-python3 examples/demo.py
+```sh
+git clone https://github.com/harry-water/topicboard-mcp.git
+cd topicboard-mcp
+python3 examples/relay.py
 ```
 
-```text
-=== 1. Parallel Topic & Optimistic Concurrency (CAS) ===
-claude wrote v2 (conflict=False, projection=ready)
-codex stale write blocked -> {'ok': False, 'error': 'VERSION_CONFLICT', 'version': 2}
+[接力演示](https://github.com/harry-water/topicboard-mcp/blob/main/examples/relay.py)用临时数据库启动三个独立 MCP 进程，模拟三款客户端的请求，逐步核对结果，无需安装 AI 应用。
 
-=== 2. Cross-Client Conflict Detection & Resolution ===
-codex synced & wrote v3 -> conflict auto-detected: True
-claude (owner) resolved conflict at v4 (projection=ready)
+| 版本 | 可以看到的结果 |
+|---|---|
+| v2 | Codex 登记分工，Antigravity 读到自己负责的事项。 |
+| v4 | WorkBuddy 只收到一条新增记录。另一端重试 v3，版本仍为 v4。 |
+| v5 | 两端同时按 v4 提交，只有一端成功，另一端收到版本冲突提示。 |
+| v7 | Codex 解除分工并结案，WorkBuddy 读回结案状态。 |
 
-=== 3. Blind Bake-Off Isolation & Atomic Reveal ===
-claude private write -> projection=private, codex private write -> projection=private
-workbuddy before reveal sees version=2 (0 private answers leaked)
-human ran reveal({'claude': 3, 'codex': 3, 'workbuddy': 2}) -> projection=ready, workbuddy now sees version=5 (5 total events)
-```
+在同一源码目录执行 `python3 examples/demo.py` 还可以体验冲突裁决和独立盲测。
 
----
+## 让自己的工具接上同一个工作台
 
-## 架构一览
+### 安装和初始化
 
-```text
-  人类管理员（本地终端 CLI）           本机多端 AI 客户端（stdio JSON-RPC 2.0 MCP）
-  ┌─────────────────────────┐        ┌──────────┐  ┌───────┐  ┌────────┐  ┌─────────────┐
-  │ topicboard init/create  │        │  Claude  │  │ Codex │  │ Cursor │  │ Antigravity │
-  │ topicboard reveal/backup│        └────┬─────┘  └───┬───┘  └───┬────┘  └──────┬──────┘
-  └───────────┬─────────────┘             │            │          │              │
-              │                           └────────────┴────┬─────┴──────────────┘
-              ▼                                             ▼
-  ┌──────────────────────────────────────────────────────────────────────────────────────┐
-  │                  单本机权威数据库：SQLite WAL（topics.sqlite3）                        │
-  │   不可变事件表 · base_version 乐观锁 · request_id 幂等 · 分会话游标 · 盲测分支隔离       │
-  └───────────────────────────────────────────┬──────────────────────────────────────────┘
-                                              │ 原子写入 mkstemp + fsync + os.replace (0400)
-                                              ▼
-  ┌──────────────────────────────────────────────────────────────────────────────────────┐
-  │                 非权威、可一键重建的只读 Markdown 视图（~/TopicBoard/）                │
-  │            INDEX.md   ·   <topic_id>/STATE.md   ·   LOG.md   ·   REVIEW.md           │
-  └──────────────────────────────────────────────────────────────────────────────────────┘
-```
+用 `uv tool install topicboard-mcp` 或 `pipx install topicboard-mcp` 安装，确保命令所在目录已加入 PATH。已有工作台请先执行 `topicboard backup`，再用 `uv tool upgrade topicboard-mcp` 或 `pipx upgrade topicboard-mcp` 升级。等手上任务结束再重连各客户端。0.1.1 数据库格式保持不变。
 
----
+新建工作台时只列出要参与的客户端。每个工具取一个**不同的小写名称**，第一个名称是示例主题的负责人。
 
-## 平台支持
-
-- 支持 **macOS** 与 **Linux**（Python 3.9+，无需安装任何第三方包）。
-- 依赖 POSIX 目录/文件权限校验（`0700` 数据与视图目录、`0400` 只读快照与备份），v0.1 暂不支持 Windows。
-
----
-
-## 60 秒快速上手
-
-### 1. 安装
-
-```bash
-# 方式 A（推荐）：从 PyPI 一行安装，避免系统 Python / Homebrew PEP 668 冲突
-uv tool install topicboard-mcp
-# 或使用 pipx：
-pipx install topicboard-mcp
-# 或直接用 uvx 免安装启动 MCP：
-uvx topicboard-mcp --client claude
-
-# 方式 B（零安装直跑）：哪怕 Mac 只有系统自带 Python 3.9、没装 brew/pip/uv 也能直接用
-git clone https://github.com/harry-water/topicboard-mcp.git ~/topicboard-mcp
-PYTHONPATH=~/topicboard-mcp/src python3 -m topicboard --help
-```
-
-### 2. 初始化本机工作台
-
-```bash
-# 渲染中文 Markdown 视图，并创建一个示例主题用于首轮验收
-topicboard init --clients claude,codex,cursor,antigravity --lang zh --with-example
-
-# 如需英文视图，将 --lang zh 改为 --lang en（默认）即可
-```
-
-默认路径（均可通过环境变量 `TOPICBOARD_DATA_DIR` / `TOPICBOARD_VIEWS_DIR` 或命令行参数覆盖）：
-- SQLite 数据库与备份：`~/.local/share/topicboard`
-- 只读 Markdown 视图：`~/TopicBoard`
-
-### 3. 一键生成带绝对路径的 MCP 配置
-
-macOS 上的桌面端应用（Cursor / Antigravity / Claude Desktop）从 Dock 启动时通常**不会继承终端 `PATH`**。推荐直接运行 `topicboard snippet` 生成带绝对路径的现成配置：
-
-```bash
-# Claude Code（生成 `claude mcp add` 命令）
-topicboard snippet --client claude --format claude
-
-# Cursor / Antigravity / Claude Desktop（生成带绝对路径的 JSON）
-topicboard snippet --client antigravity --format json
-
-# Codex CLI（生成 ~/.codex/config.toml 片段）
+```sh
+topicboard init --clients codex,antigravity,workbuddy --lang zh --with-example
 topicboard snippet --client codex --format toml
-
-# 若某客户端受系统沙箱限制无权写入 ~/TopicBoard（如 WorkBuddy），追加 --no-render：
+topicboard snippet --client antigravity --format json
 topicboard snippet --client workbuddy --format json --no-render
 ```
 
-**配置示例（零安装 `git clone` 模式）**：
-```json
-{
-  "mcpServers": {
-    "topicboard": {
-      "command": "/usr/bin/python3",
-      "args": ["-m", "topicboard", "mcp", "--client", "antigravity"],
-      "env": {
-        "PYTHONPATH": "/Users/你的用户名/topicboard-mcp/src"
-      }
-    }
-  }
-}
+把生成的配置分别放到对应客户端的 MCP 设置里。Claude Code 用 `--format claude`，Cursor 用 `--format json`。配置会带上实际的数据目录和视图目录。若使用自定义目录，生成配置时也要使用相同的环境变量或显式路径。不同工作台请各用独立的视图目录。
+
+- 数据库、配置和备份默认位于 `~/.local/share/topicboard`，可用 `TOPICBOARD_DATA_DIR` 或 `--data-dir` 指定。Markdown 默认位于 `~/TopicBoard`，可用 `TOPICBOARD_VIEWS_DIR` 或 `--views-dir` 指定。
+- 客户端可以写数据库、没有视图目录写权限时，使用 `--no-render`，由有权限的客户端补刷视图。
+- 让各端分别调用 `topic_list`，都应看到 `welcome-topic`。再次初始化不会更改原主题成员。如果有一端看不到，先核对名称和路径，再用正确的成员名单新建主题。
+
+### 只用 uvx 临时运行
+
+也可以只走下面这条路径。先初始化，再用 `--uvx` 为各端生成配置，以免引用临时缓存。最后一行是 MCP 客户端通过标准输入输出启动服务时使用的命令。
+
+```sh
+uvx --from topicboard-mcp topicboard init --clients codex,antigravity,workbuddy --lang zh --with-example
+uvx --from topicboard-mcp topicboard snippet --client codex --format toml --uvx
+uvx topicboard-mcp --client codex
 ```
 
-### 4. 贴入客户端协作规则模板
+从源码运行时，在仓库目录把前面安装版示例里的 `topicboard` 换成 `PYTHONPATH="$PWD/src" python3 -m topicboard`。从 MCP 目录接入也要填写 `--client`。尚未建库时可以发现工具，实际调用会提示 `NOT_INITIALIZED`。请先核实目录，再决定是否新建。
 
-TopicBoard 一半的顺手程度来自给各端配好协作守则（先读后写、拉差量、不越权抢活、正确处理冲突与 `projection: "pending"`）。
+## 第一次交接可以这样做
 
-仓库已附带开箱即用的脱敏模板（覆盖 **Codex / Claude Code / Cursor / Antigravity / WorkBuddy**），见 [`rules/`](rules/README.md)。
+由人在终端创建主题。
 
----
-
-## 常用工作流示例
-
-### 并行 / 接力协作主题
-
-```bash
-topicboard create api-refactor \
-  --title "鉴权中间件重构" \
-  --goal "无停机迁移 JWT 校验逻辑并补齐回归测试。" \
-  --scope "仅限 auth/ 与 tests/ 目录，不改计费和生产部署脚本。" \
-  --mode parallel \
-  --template technical \
-  --owner claude \
-  --members claude,codex,cursor
+```sh
+topicboard create release-review --mode relay --title "版本复核" \
+  --goal "核对构建结果，列出遗留问题" --scope "只做本地测试，禁止发布" \
+  --owner codex --members codex,antigravity,workbuddy
 ```
 
-### 多模型独立盲测（互不剧透，完成后一键揭晓）
+依次把下面的要求交给各端。长期使用可参考[五种客户端的协作规则](https://github.com/harry-water/topicboard-mcp/tree/main/rules)。
+
+1. **Codex**　读取 `release-review`，执行约定的本地测试，写一条包含结果、依据和下一步的检查点。登记 `test-review` 由 Antigravity 负责。
+2. **Antigravity**　核对目标和当前分工，复查 `test-review` 的证据，交回简短结论。核对同一件事沿用相同的事项名。
+3. **WorkBuddy**　读取状态，向我汇总结果。再次接续时先从上次确认的版本补读增量，再核对当前状态。
+4. **Codex**　经我确认后处理分歧、解除分工并结案，回读最终版本和 `REVIEW.md`。
+
+分工只记录责任。它不会自动启动其他工具、授予操作权限或锁定源文件。下一端由你启动，记录里请勿粘贴密钥和私人日志。
+
+## 接力时要留意的规则
+
+- **并发与重试**　写入会在事务内核对 `base_version`。遇到 `VERSION_CONFLICT`，先补读并判断是否仍要提交，调整内容后使用新请求号。上次结果不明时，沿用相同请求号和原参数重试。
+- **接续**　每个会话使用独立、稳定的匿名编号。断线后从最后确认的 `since_version` 开始，按 `next_since_version` 翻到 `has_more=false`。服务器生成响应即推进游标，不保证客户端已收到。差量不含状态，普通读取会列出全部有效分工，其他摘要可能折叠在 `state.omitted`。
+- **冲突**　各端可更新自己的实测结论。系统会保留其他来源的最新结论，继续核对负责人登记的决定和裁决。出现分歧时暂停结案，待负责人登记裁决。新一轮实验使用新事项名。默认逐字比较摘要，对 `p99 is 18ms` 与 `p99 = 18 ms` 等简单时长表述做有限归一化。系统无法自动理解任意自然语言或验证证据真假。
+- **回执**　建题或揭晓返回 `committed: true` 且 `projection: pending` 说明已经提交。若执行的是揭晓，成员此时已能看到答案。请用 `topicboard show` 核对，修复视图访问后在同一工作台执行 `topicboard render`，不要重复操作。
+- **可见范围**　`shared` 和 `public` 在 MCP 内限成员访问。即使只有部分成员参加，生成的 Markdown 也在公共视图目录，具备目录读取权限的程序都能看到。`restricted` 和 `private` 为冻结主题，仅本机 CLI 可见。揭晓前盲测答案不写入共享视图。
+
+## 多模型独立盲测
 
 ```bash
 # 1. 创建盲测主题
@@ -207,15 +120,9 @@ topicboard reveal db-bakeoff --approval-ref "human-review-ok" --versions '{"anti
 
 ---
 
-## 安全边界说明（坦诚声明）
+## 信任边界
 
-TopicBoard 定位为**单人本机多 Agent 协作护栏（Cooperative Guardrail）**，而非对抗恶意进程的多租户安全隔离系统：
-
-- **它能防什么**：多端并发写覆盖、超时重复提交、把共享记录误当执行授权、盲测提前剧透、以及误改坏 Markdown 视图。
-- **它不防什么**：同一操作系统用户下的恶意或不受控进程直接绕过 MCP 读取 `~/.local/share/topicboard/topics.sqlite3`，或伪造 `--client` 参数。
-- **隐私建议**：检查点只记简明结论与可复核依据，不要把 API Key、密码或完整私密聊天记录写入主题板。
-
----
+适用于同一系统账号下彼此信任的客户端。名称由启动参数声明，能访问本机文件的程序可能直接读取数据库、备份、视图，也可以使用其他端的名称。请把敏感材料留在原处，由人通过本机 CLI 决定建题和揭晓。
 
 ## 运行自测
 
@@ -227,4 +134,4 @@ python3 -m unittest discover -s tests -v
 
 ## 开源协议
 
-[MIT](LICENSE)
+[MIT](https://github.com/harry-water/topicboard-mcp/blob/main/LICENSE)

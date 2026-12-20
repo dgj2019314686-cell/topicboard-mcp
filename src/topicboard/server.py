@@ -32,8 +32,31 @@ def unique_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+def _open_store(args: argparse.Namespace) -> Store:
+    settings = load_settings(
+        data_dir=args.data_dir, views_dir=args.views_dir, lang=args.lang, tz=args.tz
+    )
+    return Store(settings.data_dir, settings.views_dir, lang=settings.lang, tz=settings.tz)
+
+
+class _Board:
+    """Allow discovery before init. Only the human CLI can create a board."""
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args = args
+        self.db: Optional[Store] = None
+
+    def get(self) -> Store:
+        if self.db is None:
+            self.db = _open_store(self.args)
+        return self.db
+
+    def call(self, *args: Any, **kwargs: Any) -> Dict[str, Any]:
+        return self.get().call(*args, **kwargs)
+
+
 def serve(
-    store: Store,
+    store: Store | _Board,
     client: str,
     source: BinaryIO,
     sink: BinaryIO,
@@ -141,21 +164,22 @@ def serve(
 def run_mcp_args(args: argparse.Namespace) -> None:
     os.umask(0o077)
     check_client_name(args.client)
-    settings = load_settings(
-        data_dir=args.data_dir,
-        views_dir=args.views_dir,
-        lang=args.lang,
-        tz=args.tz,
-    )
     env_no_render = os.environ.get("TOPICBOARD_NO_RENDER", "").strip().lower() in ("1", "true", "yes")
     can_render = not (args.no_render or env_no_render)
-    db = Store(settings.data_dir, settings.views_dir, lang=settings.lang, tz=settings.tz)
+    board = _Board(args)
     try:
-        if can_render and db.flush() == "pending":
-            print("TopicBoard: Markdown projection pending", file=sys.stderr)
-        serve(db, args.client, sys.stdin.buffer, sys.stdout.buffer, can_render=can_render)
+        try:
+            db = board.get()
+        except Problem as exc:
+            if exc.body["error"] != "NOT_INITIALIZED":
+                raise
+        else:
+            if can_render and db.flush() == "pending":
+                print("TopicBoard: Markdown projection pending", file=sys.stderr)
+        serve(board, args.client, sys.stdin.buffer, sys.stdout.buffer, can_render=can_render)
     finally:
-        db.close()
+        if board.db is not None:
+            board.db.close()
 
 
 def main(argv: Optional[List[str]] = None) -> None:

@@ -267,18 +267,23 @@ def publish(conn: sqlite3.Connection, views: Path, lang: str = "en") -> None:
             continue
         check(bool(re.fullmatch(ID, topic_id)) and ".." not in topic_id, "UNSAFE_DIRECTORY")
         members = [b for b in branches if b != PUBLIC]
+        # Older boards could use index.md as a topic ID. Avoid colliding
+        # with INDEX.md without changing the stored ID or any events.
+        view_name = topic_id
+        if topic_id == "index.md" and not (root / topic_id).is_dir():
+            view_name = "@index.md"
         last = fetch_events(conn, topic_id, PUBLIC, limit=1, last=True)[0]
         count += 1
         status_tag = t["status_closed"] if topic["closed"] else t["modes"][topic["mode"]]
         idx += [
             "",
-            f"## [{clean(topic['title'])}]({topic_id}/STATE.md)",
+            f"## [{clean(topic['title'])}]({view_name}/STATE.md)",
             "",
             f"{status_tag} · v{topic['version']} · {last['created']} · {clean(last['summary'])}",
         ]
         if not topic["dirty"]:
             continue
-        folder = private_dir(root / topic_id)
+        folder = private_dir(root / view_name)
         digest = compact_state(compute_state(conn, topic, PUBLIC))
         save_managed(folder, "LOG.md", render_log_doc(topic, fetch_events(conn, topic_id, PUBLIC), lang=lang))
         if topic["closed"]:

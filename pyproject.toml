@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "topicboard-mcp"
-version = "0.1.1"
-description = "Zero-dependency local SQLite-backed shared topic board (MCP + CLI) for multi-agent collaboration across Claude Code, Codex, Cursor, Antigravity, and WorkBuddy."
+version = "0.1.2"
+description = "Hand off work between AI tools on one computer with a shared SQLite board, MCP, and a CLI. No runtime dependencies."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

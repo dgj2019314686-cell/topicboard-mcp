@@ -95,6 +95,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             {
                 "ok": proj == "ready",
                 "version": __version__,
+                "initialized": True,
                 "data_dir": str(settings.data_dir),
                 "views_dir": str(settings.views_dir),
                 "config": str(cfg_path),
@@ -107,6 +108,18 @@ def cmd_init(args: argparse.Namespace) -> int:
         return 0 if proj == "ready" else 2
     finally:
         db.close()
+
+
+def _committed(projection: str, **fields: Any) -> int:
+    # A view failure cannot undo a successful transaction.
+    result = {"ok": True, "committed": True, "projection": projection, **fields}
+    if projection == "pending":
+        result["hint"] = (
+            "Committed. Do not repeat this action. Fix the views directory and "
+            "run 'topicboard render' on the same board."
+        )
+    _emit(result)
+    return 0
 
 
 def cmd_create(args: argparse.Namespace) -> int:
@@ -139,18 +152,10 @@ def cmd_create(args: argparse.Namespace) -> int:
             members=members,
         )
         proj = db.flush()
-        _emit(
-            {
-                "ok": proj == "ready",
-                "topic_id": args.topic_id,
-                "owner": owner,
-                "members": list(members),
-                "mode": args.mode,
-                "visibility": args.visibility,
-                "projection": proj,
-            }
+        return _committed(
+            proj, topic_id=args.topic_id, version=1, owner=owner, members=list(members),
+            mode=args.mode, visibility=args.visibility,
         )
-        return 0 if proj == "ready" else 2
     finally:
         db.close()
 
@@ -271,16 +276,10 @@ def cmd_reveal(args: argparse.Namespace) -> int:
         db.check_reveal_ready(args.topic_id, expected)
         snap = db.backup()
         proj = db.reveal(args.topic_id, expected, args.approval_ref)
-        _emit(
-            {
-                "ok": proj == "ready",
-                "topic_id": args.topic_id,
-                "revealed_versions": expected,
-                "backup": str(snap),
-                "projection": proj,
-            }
+        return _committed(
+            proj, topic_id=args.topic_id, revealed=True, revealed_versions=expected,
+            backup=str(snap),
         )
-        return 0 if proj == "ready" else 2
     finally:
         db.close()
 
@@ -302,7 +301,12 @@ def cmd_snippet(args: argparse.Namespace) -> int:
     sibling = Path(sys.argv[0]).resolve().parent / "topicboard-mcp"
     exe = str(sibling) if sibling.is_file() and os.access(sibling, os.X_OK) else shutil.which("topicboard-mcp")
     env: Dict[str, str] = {}
-    if exe:
+    if args.uvx:
+        launcher = shutil.which("uvx")
+        check(launcher is not None, "UVX_NOT_FOUND", hint="Install uv or omit --uvx.")
+        cmd = str(Path(launcher).absolute())
+        mcp_args = ["topicboard-mcp", "--client", args.client]
+    elif exe:
         cmd = str(Path(exe).resolve())
         mcp_args: List[str] = ["--client", args.client]
     else:
@@ -312,10 +316,15 @@ def cmd_snippet(args: argparse.Namespace) -> int:
         env["PYTHONPATH"] = src_root
     if args.no_render:
         mcp_args.append("--no-render")
-    if args.data_dir:
-        mcp_args += ["--data-dir", str(Path(args.data_dir).expanduser().resolve())]
-    if args.views_dir:
-        mcp_args += ["--views-dir", str(Path(args.views_dir).expanduser().resolve())]
+    # Desktop clients often inherit a different environment from the shell.
+    settings = load_settings(
+        data_dir=args.data_dir, views_dir=args.views_dir, lang=args.lang, tz=args.tz
+    )
+    mcp_args += ["--data-dir", str(settings.data_dir), "--views-dir", str(settings.views_dir)]
+    if args.lang:
+        mcp_args += ["--lang", settings.lang]
+    if args.tz:
+        mcp_args += ["--tz", settings.tz]
 
     if args.format == "toml":
         lines = ["[mcp_servers.topicboard]", f"command = {json.dumps(cmd)}", f"args = {json.dumps(mcp_args)}"]
@@ -440,6 +449,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format: json (Cursor/Antigravity/Claude Desktop), toml (Codex CLI), or claude (`claude mcp add`)",
     )
     p_snippet.add_argument("--no-render", action="store_true", help="Include --no-render for sandboxed clients")
+    p_snippet.add_argument(
+        "--uvx", action="store_true", help="Use the uvx launcher instead of a cached executable"
+    )
     p_snippet.set_defaults(func=cmd_snippet)
 
     return parser

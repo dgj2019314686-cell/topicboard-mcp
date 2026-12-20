@@ -1,13 +1,7 @@
 name: Publish to Official MCP Registry
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - server.json
-      - .github/workflows/publish-mcp.yml
-  release:
-    types: [published]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -20,30 +14,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Install cosign
-        uses: sigstore/cosign-installer@v3
-
-      - name: Download and verify latest mcp-publisher
+      - name: Check the matching PyPI distribution is available
         run: |
           set -euo pipefail
-          TAG=$(curl -fsSI https://github.com/modelcontextprotocol/registry/releases/latest | tr -d '\r' | awk -F'/tag/' 'tolower($1) ~ /^location:/ {print $2}')
-          [ -n "$TAG" ] || { echo "Failed to resolve latest mcp-publisher tag"; exit 1; }
-          echo "Resolved mcp-publisher $TAG"
+          VERSION=$(jq -r .version server.json)
+          curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 15 \
+            "https://pypi.org/pypi/topicboard-mcp/$VERSION/json" \
+            | jq -e --arg v "$VERSION" '.info.version == $v and any(.urls[]; .packagetype == "bdist_wheel")'
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac  # v3
+
+      - name: Verify pinned mcp-publisher before use
+        env:
+          TAG: v1.8.40
+          SHA256: aa4fa3c2c7c29013e332b3d965e149ad77433bfb7d1c929236eca6220462b475
+        run: |
+          set -euo pipefail
           ARCHIVE="mcp-publisher_linux_amd64.tar.gz"
-          BASE="https://github.com/modelcontextprotocol/registry/releases/download/${TAG}"
-          curl -fsSL "$BASE/$ARCHIVE" -o "$ARCHIVE"
-          if curl -fsSL "$BASE/${ARCHIVE}.sigstore.json" -o "${ARCHIVE}.sigstore.json"; then
-            cosign verify-blob \
-              --bundle "${ARCHIVE}.sigstore.json" \
-              --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${TAG}" \
-              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-              "$ARCHIVE"
-          fi
+          BASE="https://github.com/modelcontextprotocol/registry/releases/download/$TAG"
+          curl -fsSL --retry 3 "$BASE/$ARCHIVE" -o "$ARCHIVE"
+          echo "$SHA256  $ARCHIVE" | sha256sum --check -
+          curl -fsSL --retry 3 "$BASE/$ARCHIVE.sigstore.json" -o "$ARCHIVE.sigstore.json"
+          cosign verify-blob \
+            --bundle "$ARCHIVE.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$TAG" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$ARCHIVE"
           tar xzf "$ARCHIVE" mcp-publisher
-          chmod +x ./mcp-publisher
-          rm -f "$ARCHIVE" "${ARCHIVE}.sigstore.json"
 
       - name: Validate server.json
         run: ./mcp-publisher validate server.json
